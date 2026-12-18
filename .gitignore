@@ -1,0 +1,13 @@
+# Build & IDE
+target/
+build/
+out/
+*.class
+.idea/
+.vscode/
+*.iml
+
+# Bukti lokal / kredensial (sesuaikan kebutuhan)
+evidence/
+*.env
+config.properties

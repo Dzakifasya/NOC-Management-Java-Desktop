@@ -1,0 +1,14 @@
+PRACNET-NOC — Database PostgreSQL
+
+File 01_schema_dan_seed.sql merupakan dump PostgreSQL yang disediakan sebagai acuan struktur
+dan data PRACNET-NOC. File tersebut berisi CREATE TABLE, constraint, foreign key, sequence,
+dan data yang sudah ada.
+
+PENTING:
+- Jangan jalankan dump ini pada database PRACNET-NOC yang sudah berisi data.
+- Aplikasi tidak membuat, mengubah, menghapus, atau mereset skema database secara otomatis.
+- Gunakan database PostgreSQL yang telah disiapkan sesuai dump sumber.
+- Atur URL, username, dan password koneksi pada src/util/KoneksiDB.java atau environment
+  sesuai konfigurasi lokal Anda.
+- Kategori tiket dibaca dari kategori_tiket(id, jenis).
+- tiket.id_kategori adalah foreign key ke kategori_tiket.id.
