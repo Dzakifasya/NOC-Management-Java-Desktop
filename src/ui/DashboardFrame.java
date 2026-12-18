@@ -132,6 +132,8 @@ public class DashboardFrame extends JFrame {
     private JComboBox<String> cbFilterPeriodeHandover;
     private JButton btnEditHandover;
     private JButton btnTerimaHandover;
+    private JLabel hoKpiTotal, hoKpiPending, hoKpiDiterima, hoKpiHariIni;
+    private JTextArea txtPreviewHandover;
     private List<Handover> cacheHandover = new ArrayList<>();
     private final List<Handover> barisHandoverMap = new ArrayList<>();
     private final List<String> grupKeyHandoverMap = new ArrayList<>();
@@ -1422,11 +1424,28 @@ public class DashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // HALAMAN 5: HANDOVER ANTAR SHIFT (LOGIC RAPI + DROPDOWN + TOOLBAR MODERN)
+    // HALAMAN 5: HANDOVER ANTAR SHIFT (UPGRADED UI + QUICK PREVIEW + KPI)
     // =========================================================================
     private JPanel buatHalamanHandover() {
+        JPanel page = new JPanel(new BorderLayout(0, 12));
+        page.setOpaque(false);
+
+        // Mini KPI strip khusus Handover
+        JPanel hoKpiGrid = new JPanel(new GridLayout(1, 4, 12, 0));
+        hoKpiGrid.setOpaque(false);
+
+        hoKpiTotal = new JLabel("0");
+        hoKpiPending = new JLabel("0");
+        hoKpiDiterima = new JLabel("0");
+        hoKpiHariIni = new JLabel("0");
+
+        hoKpiGrid.add(buatKartuKpi("TOTAL LOG HANDOVER", hoKpiTotal, UITheme.TEXT_PRIMARY, UITheme.BLUE_PRIMARY));
+        hoKpiGrid.add(buatKartuKpi("MENUNGGU DITERIMA", hoKpiPending, UITheme.WARNING, UITheme.WARNING));
+        hoKpiGrid.add(buatKartuKpi("SUDAH DITERIMA", hoKpiDiterima, UITheme.SUCCESS, UITheme.SUCCESS));
+        hoKpiGrid.add(buatKartuKpi("HANDOVER HARI INI", hoKpiHariIni, UITheme.BLUE_LIGHT_ACC, UITheme.BLUE_LIGHT_ACC));
+
         JPanel cardHandover = UITheme.createCardPanel();
-        cardHandover.setLayout(new BorderLayout(0, 14));
+        cardHandover.setLayout(new BorderLayout(0, 12));
 
         JPanel filterLeft = new JPanel();
 
@@ -1564,6 +1583,7 @@ public class DashboardFrame extends JFrame {
         tblHandover.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 sinkronkanTombolHandover();
+                perbaruiPreviewHandover();
             }
         });
 
@@ -1583,9 +1603,56 @@ public class DashboardFrame extends JFrame {
             }
         });
 
+        // Panel Preview Ringkas Handover Terpilih di Bawah Tabel
+        JPanel previewCard = new JPanel(new BorderLayout(8, 4));
+        previewCard.setOpaque(true);
+        previewCard.setBackground(UITheme.isDarkMode ? UITheme.NAVY_CARD_DARK : new Color(248, 250, 252));
+        previewCard.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UITheme.BORDER_COLOR, 1, true),
+                new EmptyBorder(8, 12, 8, 12)
+        ));
+        previewCard.putClientProperty(FlatClientProperties.STYLE, "arc: 12");
+
+        JLabel lblPrevTitle = new JLabel("PREVIEW CATATAN HANDOVER (Klik 2x baris untuk membuka detail penuh)");
+        lblPrevTitle.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        lblPrevTitle.setForeground(UITheme.BLUE_LIGHT_ACC);
+
+        txtPreviewHandover = new JTextArea(2, 60);
+        txtPreviewHandover.setEditable(false);
+        txtPreviewHandover.setLineWrap(true);
+        txtPreviewHandover.setWrapStyleWord(true);
+        txtPreviewHandover.setFont(UITheme.FONT_SMALL);
+        txtPreviewHandover.setOpaque(false);
+        txtPreviewHandover.setForeground(UITheme.TEXT_PRIMARY);
+        txtPreviewHandover.setText("Pilih salah satu baris handover untuk melihat ringkasan lengkap.");
+
+        previewCard.add(lblPrevTitle, BorderLayout.NORTH);
+        previewCard.add(txtPreviewHandover, BorderLayout.CENTER);
+
         cardHandover.add(toolbar, BorderLayout.NORTH);
         cardHandover.add(new JScrollPane(tblHandover), BorderLayout.CENTER);
-        return cardHandover;
+        cardHandover.add(previewCard, BorderLayout.SOUTH);
+
+        page.add(hoKpiGrid, BorderLayout.NORTH);
+        page.add(cardHandover, BorderLayout.CENTER);
+        return page;
+    }
+
+    private void perbaruiPreviewHandover() {
+        if (txtPreviewHandover == null || tblHandover == null) return;
+        int row = tblHandover.getSelectedRow();
+        if (row < 0 || isHeaderGrup(row, barisHandoverMap)) {
+            txtPreviewHandover.setText("Pilih salah satu baris handover untuk melihat ringkasan lengkap.");
+            return;
+        }
+        Handover h = barisHandoverMap.get(row);
+        if (h == null) return;
+        txtPreviewHandover.setText(
+                "[" + h.getStatus().name() + "] " + namaHariSingkat(h.getTanggal()) + ", " + h.getTanggal()
+                        + "  •  " + h.getNamaShiftAsal() + " -> " + h.getNamaShiftTujuan()
+                        + "  •  Petugas: " + namaPetugasHandover(h)
+                        + "\n" + (h.getRingkasanKerja() != null ? h.getRingkasanKerja() : "-")
+        );
     }
 
     private void sinkronkanTombolHandover() {
@@ -1623,22 +1690,44 @@ public class DashboardFrame extends JFrame {
     private void bukaDialogDetailHandover(Handover h) {
         if (h == null) return;
         JDialog dlg = new JDialog(this, "Detail Handover #" + h.getId(), true);
-        dlg.setSize(560, 420);
+        dlg.setSize(600, 460);
         dlg.setLocationRelativeTo(this);
 
         JPanel root = new JPanel(new BorderLayout(0, 12));
-        root.setBackground(UITheme.BG_CARD);
+        root.setBackground(UITheme.BG_APP);
         root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-        JLabel lblHead = new JLabel("Catatan Serah Terima Shift (" + h.getStatus().name() + ")");
+        JPanel headCard = UITheme.createCardPanel();
+        headCard.setLayout(new BorderLayout(10, 4));
+        JLabel lblHead = new JLabel("Catatan Serah Terima Shift #" + h.getId());
         lblHead.setFont(UITheme.FONT_SUBTITLE);
         lblHead.setForeground(UITheme.TEXT_PRIMARY);
-        root.add(lblHead, BorderLayout.NORTH);
+        JLabel lblMeta = new JLabel(h.getNamaShiftAsal() + " -> " + h.getNamaShiftTujuan()
+                + "  •  " + namaHariSingkat(h.getTanggal()) + ", " + h.getTanggal());
+        lblMeta.setFont(UITheme.FONT_SMALL);
+        lblMeta.setForeground(UITheme.BLUE_LIGHT_ACC);
 
+        JLabel badge = new JLabel(h.getStatus().name());
+        badge.setOpaque(true);
+        badge.setFont(UITheme.FONT_BADGE);
+        badge.setBorder(new EmptyBorder(5, 12, 5, 12));
+        boolean diterima = h.getStatus() == StatusHandover.DITERIMA;
+        badge.setBackground(diterima ? new Color(16, 185, 129, 55) : new Color(245, 158, 11, 55));
+        badge.setForeground(diterima ? new Color(110, 231, 183) : new Color(253, 224, 71));
+
+        JPanel leftHead = new JPanel();
+        leftHead.setLayout(new BoxLayout(leftHead, BoxLayout.Y_AXIS));
+        leftHead.setOpaque(false);
+        leftHead.add(lblHead);
+        leftHead.add(lblMeta);
+        headCard.add(leftHead, BorderLayout.CENTER);
+        headCard.add(badge, BorderLayout.EAST);
+        root.add(headCard, BorderLayout.NORTH);
+
+        JPanel bodyCard = UITheme.createCardPanel();
+        bodyCard.setLayout(new BorderLayout(0, 6));
         StringBuilder sb = new StringBuilder();
-        sb.append("Hari / Tanggal : ").append(namaHariSingkat(h.getTanggal())).append(", ").append(h.getTanggal()).append("\n");
         sb.append("Waktu / Jam    : ").append(formatJamHandover(h)).append("\n");
-        sb.append("Sesi Shift     : ").append(h.getNamaShiftAsal()).append(" -> ").append(h.getNamaShiftTujuan()).append("\n");
         sb.append("Petugas        : ").append(namaPetugasHandover(h)).append("\n");
         sb.append("Status         : ").append(h.getStatus().name()).append("\n\n");
         sb.append("Ringkasan Operasional:\n");
@@ -1650,7 +1739,8 @@ public class DashboardFrame extends JFrame {
         area.setWrapStyleWord(true);
         area.setFont(UITheme.FONT_BODY);
         UITheme.styleInputField(area);
-        root.add(new JScrollPane(area), BorderLayout.CENTER);
+        bodyCard.add(new JScrollPane(area), BorderLayout.CENTER);
+        root.add(bodyCard, BorderLayout.CENTER);
 
         JPanel foot = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         foot.setOpaque(false);
@@ -1874,6 +1964,7 @@ public class DashboardFrame extends JFrame {
             filterTabelJadwal();
 
             cacheHandover = handoverDAO.ambilSemuaHandover();
+            perbaruiKpiHandover();
             filterTabelHandover();
 
             cacheKB = troubleshootingDAO.ambilSemuaTroubleshooting();
@@ -1939,6 +2030,24 @@ public class DashboardFrame extends JFrame {
             JOptionPane.showMessageDialog(this, "Gagal memuat data: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
             ex.printStackTrace();
         }
+    }
+
+    private void perbaruiKpiHandover() {
+        if (hoKpiTotal == null) return;
+        LocalDate hariIni = LocalDate.now();
+        int total = cacheHandover.size();
+        int pending = 0;
+        int diterima = 0;
+        int today = 0;
+        for (Handover h : cacheHandover) {
+            if (h.getStatus() == StatusHandover.DITERIMA) diterima++;
+            else pending++;
+            if (hariIni.equals(h.getTanggal())) today++;
+        }
+        hoKpiTotal.setText(String.valueOf(total));
+        hoKpiPending.setText(String.valueOf(pending));
+        hoKpiDiterima.setText(String.valueOf(diterima));
+        hoKpiHariIni.setText(String.valueOf(today));
     }
 
     // =========================================================================
@@ -2174,6 +2283,7 @@ public class DashboardFrame extends JFrame {
         }
 
         sinkronkanTombolHandover();
+        perbaruiPreviewHandover();
     }
 
     private String namaPetugasHandover(Handover h) {
@@ -3558,7 +3668,7 @@ public class DashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // DIALOG & AKSI: JADWAL SHIFT (1 HARI 3 SESI — KOTAK PUTIH TANPA ABU-ABU)
+    // DIALOG & AKSI: JADWAL SHIFT (1 HARI 3 SESI — TAMPILAN MODERN & INTERAKTIF)
     // =========================================================================
     private void bukaDialogTambahJadwal() {
         if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, null, "Anda tidak memiliki izin menambah jadwal shift.")) {
@@ -3569,108 +3679,249 @@ public class DashboardFrame extends JFrame {
             List<Pengguna> daftarEngineer = penggunaDAO.ambilAktifByPeran(List.of(Peran.LEAD_ENGINEER, Peran.ENGINEER));
 
             JDialog dlg = new JDialog(this, "Input Jadwal Shift Harian (3 Sesi)", true);
-            dlg.setSize(700, 530);
-            dlg.setMinimumSize(new Dimension(560, 440));
+            dlg.setSize(820, 620);
+            dlg.setMinimumSize(new Dimension(680, 520));
             dlg.setLocationRelativeTo(this);
 
             JPanel root = new JPanel(new BorderLayout(0, 14));
-            root.setBackground(UITheme.BG_CARD);
+            root.setBackground(UITheme.BG_APP);
             root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-            JPanel topForm = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-            topForm.setOpaque(false);
-            JLabel lblTgl = new JLabel("Tanggal (YYYY-MM-DD):");
+            JPanel headerCard = UITheme.createCardPanel();
+            headerCard.setLayout(new BorderLayout(16, 10));
+
+            JPanel titleBox = new JPanel();
+            titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
+            titleBox.setOpaque(false);
+
+            JLabel lblTitle = new JLabel("Penjadwalan Shift Harian");
+            lblTitle.setFont(UITheme.FONT_SUBTITLE);
+            lblTitle.setForeground(UITheme.TEXT_PRIMARY);
+
+            JLabel lblSub = new JLabel("Atur penugasan tim NOC & Engineer untuk sesi Pagi, Sore, dan Malam");
+            lblSub.setFont(UITheme.FONT_SMALL);
+            lblSub.setForeground(UITheme.TEXT_SECONDARY);
+
+            titleBox.add(lblTitle);
+            titleBox.add(Box.createVerticalStrut(2));
+            titleBox.add(lblSub);
+
+            JPanel dateBox = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+            dateBox.setOpaque(false);
+
+            JLabel lblTgl = new JLabel("Tanggal:");
             lblTgl.setFont(UITheme.FONT_BOLD);
             lblTgl.setForeground(UITheme.TEXT_PRIMARY);
-            JTextField fTanggal = new JTextField(LocalDate.now().toString(), 14);
+
+            JTextField fTanggal = new JTextField(LocalDate.now().toString(), 11);
+            fTanggal.setPreferredSize(new Dimension(125, 34));
             UITheme.styleInputField(fTanggal);
-            topForm.add(lblTgl);
-            topForm.add(fTanggal);
-            root.add(topForm, BorderLayout.NORTH);
+
+            JLabel lblHariBadge = new JLabel(namaHariSingkat(LocalDate.now()));
+            lblHariBadge.setOpaque(true);
+            lblHariBadge.setFont(UITheme.FONT_BADGE);
+            lblHariBadge.setBackground(UITheme.isDarkMode ? new Color(33, 150, 243, 55) : new Color(219, 234, 254));
+            lblHariBadge.setForeground(UITheme.isDarkMode ? UITheme.BLUE_LIGHT_ACC : new Color(29, 78, 216));
+            lblHariBadge.setBorder(new EmptyBorder(7, 12, 7, 12));
+            lblHariBadge.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+
+            fTanggal.getDocument().addDocumentListener(new DocumentListener() {
+                private void updateHari() {
+                    try {
+                        LocalDate parsed = LocalDate.parse(fTanggal.getText().trim());
+                        lblHariBadge.setText(namaHariSingkat(parsed));
+                        lblHariBadge.setForeground(UITheme.isDarkMode ? UITheme.BLUE_LIGHT_ACC : new Color(29, 78, 216));
+                    } catch (Exception ignored) {
+                        lblHariBadge.setText("Format YYYY-MM-DD");
+                        lblHariBadge.setForeground(UITheme.DANGER);
+                    }
+                }
+                @Override public void insertUpdate(DocumentEvent e) { updateHari(); }
+                @Override public void removeUpdate(DocumentEvent e) { updateHari(); }
+                @Override public void changedUpdate(DocumentEvent e) { updateHari(); }
+            });
+
+            dateBox.add(lblTgl);
+            dateBox.add(fTanggal);
+            dateBox.add(lblHariBadge);
+
+            headerCard.add(titleBox, BorderLayout.WEST);
+            headerCard.add(dateBox, BorderLayout.EAST);
+            root.add(headerCard, BorderLayout.NORTH);
 
             JTabbedPane tabs = new JTabbedPane();
             tabs.setFont(UITheme.FONT_BOLD);
             tabs.setOpaque(true);
-            tabs.setBackground(Color.WHITE);
-            tabs.setForeground(UITheme.BLACK_INK);
+            tabs.setBackground(UITheme.BG_CARD);
+            tabs.setForeground(UITheme.TEXT_PRIMARY);
 
             Map<Integer, Map<Integer, JCheckBox>> checklistPerShift = new LinkedHashMap<>();
+            List<Runnable> refreshTabBadges = new ArrayList<>();
             int[] shiftIds = {1, 2, 3};
-            String[] shiftLabels = {"Pagi (07:00-15:00)", "Sore (15:00-23:00)", "Malam (23:00-07:00)"};
+            String[] shiftTitles = {"Pagi", "Sore", "Malam"};
+            String[] shiftTimes = {"07:00 - 15:00 WIB", "15:00 - 23:00 WIB", "23:00 - 07:00 WIB"};
+
+            JLabel lblTotalTerpilih = new JLabel("Total terpilih: 0 petugas");
+            lblTotalTerpilih.setFont(UITheme.FONT_BOLD);
+            lblTotalTerpilih.setForeground(UITheme.BLUE_LIGHT_ACC);
+
+            Runnable updateGlobalCounter = () -> {
+                int total = 0;
+                for (Map<Integer, JCheckBox> map : checklistPerShift.values()) {
+                    for (JCheckBox cb : map.values()) {
+                        if (cb.isSelected()) total++;
+                    }
+                }
+                lblTotalTerpilih.setText("Total terpilih: " + total + " petugas");
+                lblTotalTerpilih.setForeground(total > 0 ? UITheme.SUCCESS : UITheme.TEXT_SECONDARY);
+                for (Runnable r : refreshTabBadges) r.run();
+            };
 
             for (int i = 0; i < shiftIds.length; i++) {
+                final int tabIndex = i;
                 int idShift = shiftIds[i];
                 Map<Integer, JCheckBox> boxMap = new LinkedHashMap<>();
                 checklistPerShift.put(idShift, boxMap);
 
-                JPanel tabPanel = new JPanel(new GridLayout(1, 2, 14, 0));
+                JPanel tabPanel = new JPanel(new BorderLayout(0, 10));
                 tabPanel.setOpaque(true);
-                tabPanel.setBackground(Color.WHITE);
+                tabPanel.setBackground(UITheme.BG_CARD);
                 tabPanel.setBorder(new EmptyBorder(12, 12, 12, 12));
 
-                // Panel NOC (Putih Bersih)
+                JPanel sessionBar = new JPanel(new BorderLayout(8, 0));
+                sessionBar.setOpaque(false);
+
+                JLabel lblSesiInfo = new JLabel("Sesi " + shiftTitles[i] + "  •  " + shiftTimes[i]);
+                lblSesiInfo.setFont(UITheme.FONT_BOLD);
+                lblSesiInfo.setForeground(UITheme.TEXT_PRIMARY);
+
+                JLabel lblCountSesi = new JLabel("0 dipilih");
+                lblCountSesi.setFont(UITheme.FONT_SMALL);
+                lblCountSesi.setForeground(UITheme.TEXT_SECONDARY);
+
+                JPanel leftSesi = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+                leftSesi.setOpaque(false);
+                leftSesi.add(lblSesiInfo);
+                leftSesi.add(lblCountSesi);
+
+                JPanel quickBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+                quickBtns.setOpaque(false);
+
+                List<JCheckBox> nocBoxes = new ArrayList<>();
+                List<JCheckBox> engBoxes = new ArrayList<>();
+
+                JButton btnAllNoc = UITheme.secondaryButton("Semua NOC");
+                btnAllNoc.setMargin(new Insets(3, 8, 3, 8));
+                btnAllNoc.setFont(UITheme.FONT_SMALL);
+                btnAllNoc.addActionListener(e -> {
+                    for (JCheckBox cb : nocBoxes) cb.setSelected(true);
+                    updateGlobalCounter.run();
+                });
+
+                JButton btnAllEng = UITheme.secondaryButton("Semua Engineer");
+                btnAllEng.setMargin(new Insets(3, 8, 3, 8));
+                btnAllEng.setFont(UITheme.FONT_SMALL);
+                btnAllEng.addActionListener(e -> {
+                    for (JCheckBox cb : engBoxes) cb.setSelected(true);
+                    updateGlobalCounter.run();
+                });
+
+                JButton btnClear = UITheme.secondaryButton("Bersihkan");
+                btnClear.setMargin(new Insets(3, 8, 3, 8));
+                btnClear.setFont(UITheme.FONT_SMALL);
+                btnClear.addActionListener(e -> {
+                    for (JCheckBox cb : boxMap.values()) cb.setSelected(false);
+                    updateGlobalCounter.run();
+                });
+
+                quickBtns.add(btnAllNoc);
+                quickBtns.add(btnAllEng);
+                quickBtns.add(btnClear);
+
+                sessionBar.add(leftSesi, BorderLayout.WEST);
+                sessionBar.add(quickBtns, BorderLayout.EAST);
+                tabPanel.add(sessionBar, BorderLayout.NORTH);
+
+                JPanel gridTeams = new JPanel(new GridLayout(1, 2, 14, 0));
+                gridTeams.setOpaque(false);
+
                 JPanel panelNoc = new JPanel();
                 panelNoc.setLayout(new BoxLayout(panelNoc, BoxLayout.Y_AXIS));
                 panelNoc.setOpaque(true);
                 panelNoc.setBackground(Color.WHITE);
-                panelNoc.setBorder(new EmptyBorder(6, 10, 8, 10));
+                panelNoc.setBorder(new EmptyBorder(8, 8, 8, 8));
+
                 for (Pengguna p : daftarNoc) {
-                    JCheckBox cb = new JCheckBox(p.getNama() + " (" + p.getPeran().getLabel() + ")");
-                    cb.setFont(UITheme.FONT_BODY);
-                    cb.setBackground(Color.WHITE);
-                    cb.setForeground(UITheme.BLACK_INK);
-                    cb.setFocusPainted(false);
-                    cb.setBorder(new EmptyBorder(4, 2, 4, 2));
+                    JCheckBox cb = buatCheckboxKartuPetugas(p, new Color(29, 78, 216), new Color(239, 246, 255), updateGlobalCounter);
                     boxMap.put(p.getId(), cb);
+                    nocBoxes.add(cb);
                     panelNoc.add(cb);
+                    panelNoc.add(Box.createVerticalStrut(6));
                 }
+
                 JScrollPane spNoc = new JScrollPane(panelNoc);
                 spNoc.getViewport().setBackground(Color.WHITE);
                 spNoc.setBackground(Color.WHITE);
                 TitledBorder tbNoc = BorderFactory.createTitledBorder(
                         BorderFactory.createLineBorder(UITheme.BLUE_PRIMARY, 1, true),
-                        "  NOC / Lead NOC  ");
+                        "  NOC / Lead NOC (" + daftarNoc.size() + ")  "
+                );
                 tbNoc.setTitleFont(UITheme.FONT_BOLD);
                 tbNoc.setTitleColor(UITheme.BLUE_PRIMARY);
                 spNoc.setBorder(tbNoc);
 
-                // Panel Engineer (Putih Bersih)
                 JPanel panelEng = new JPanel();
                 panelEng.setLayout(new BoxLayout(panelEng, BoxLayout.Y_AXIS));
                 panelEng.setOpaque(true);
                 panelEng.setBackground(Color.WHITE);
-                panelEng.setBorder(new EmptyBorder(6, 10, 8, 10));
+                panelEng.setBorder(new EmptyBorder(8, 8, 8, 8));
+
                 for (Pengguna p : daftarEngineer) {
-                    JCheckBox cb = new JCheckBox(p.getNama() + " (" + p.getPeran().getLabel() + ")");
-                    cb.setFont(UITheme.FONT_BODY);
-                    cb.setBackground(Color.WHITE);
-                    cb.setForeground(UITheme.BLACK_INK);
-                    cb.setFocusPainted(false);
-                    cb.setBorder(new EmptyBorder(4, 2, 4, 2));
+                    JCheckBox cb = buatCheckboxKartuPetugas(p, new Color(21, 128, 61), new Color(240, 253, 244), updateGlobalCounter);
                     boxMap.put(p.getId(), cb);
+                    engBoxes.add(cb);
                     panelEng.add(cb);
+                    panelEng.add(Box.createVerticalStrut(6));
                 }
+
                 JScrollPane spEng = new JScrollPane(panelEng);
                 spEng.getViewport().setBackground(Color.WHITE);
                 spEng.setBackground(Color.WHITE);
                 TitledBorder tbEng = BorderFactory.createTitledBorder(
                         BorderFactory.createLineBorder(UITheme.SUCCESS, 1, true),
-                        "  Engineer / Lead Engineer  ");
+                        "  Engineer / Lead Engineer (" + daftarEngineer.size() + ")  "
+                );
                 tbEng.setTitleFont(UITheme.FONT_BOLD);
                 tbEng.setTitleColor(new Color(16, 185, 129));
                 spEng.setBorder(tbEng);
 
-                tabPanel.add(spNoc);
-                tabPanel.add(spEng);
-                tabs.addTab(shiftLabels[i], tabPanel);
+                gridTeams.add(spNoc);
+                gridTeams.add(spEng);
+                tabPanel.add(gridTeams, BorderLayout.CENTER);
+
+                tabs.addTab(shiftTitles[i] + " (0)", tabPanel);
+
+                refreshTabBadges.add(() -> {
+                    int nSel = 0, eSel = 0;
+                    for (JCheckBox cb : nocBoxes) if (cb.isSelected()) nSel++;
+                    for (JCheckBox cb : engBoxes) if (cb.isSelected()) eSel++;
+                    int sum = nSel + eSel;
+                    tabs.setTitleAt(tabIndex, shiftTitles[tabIndex] + " (" + sum + ")");
+                    lblCountSesi.setText("NOC: " + nSel + " • Engineer: " + eSel);
+                });
             }
 
             root.add(tabs, BorderLayout.CENTER);
 
-            JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
-            footer.setOpaque(false);
+            JPanel footerCard = UITheme.createCardPanel();
+            footerCard.setLayout(new BorderLayout(12, 0));
+            footerCard.add(lblTotalTerpilih, BorderLayout.WEST);
+
+            JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+            btns.setOpaque(false);
             JButton btnBatal = UITheme.secondaryButton("Batal");
             JButton btnSimpan = UITheme.primaryButton("Simpan 3 Sesi");
+
             btnBatal.addActionListener(e -> dlg.dispose());
             btnSimpan.addActionListener(e -> {
                 try {
@@ -3701,15 +3952,46 @@ public class DashboardFrame extends JFrame {
                     JOptionPane.showMessageDialog(dlg, "Gagal menyimpan jadwal: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
             });
-            footer.add(btnBatal);
-            footer.add(btnSimpan);
-            root.add(footer, BorderLayout.SOUTH);
+
+            btns.add(btnBatal);
+            btns.add(btnSimpan);
+            footerCard.add(btns, BorderLayout.EAST);
+            root.add(footerCard, BorderLayout.SOUTH);
 
             dlg.setContentPane(root);
             dlg.setVisible(true);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(this, "Gagal membuka dialog jadwal: " + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private JCheckBox buatCheckboxKartuPetugas(Pengguna p, Color accentColor, Color selectedBg, Runnable onToggle) {
+        String peranLabel = p.getPeran() != null ? p.getPeran().getLabel() : "-";
+        JCheckBox cb = new JCheckBox("<html><b>" + p.getNama() + "</b> <font color='#64748B'>• " + peranLabel + "</font></html>");
+        cb.setFont(UITheme.FONT_BODY);
+        cb.setForeground(UITheme.BLACK_INK);
+        cb.setOpaque(true);
+        cb.setBackground(Color.WHITE);
+        cb.setFocusPainted(false);
+        cb.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        cb.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        cb.setPreferredSize(new Dimension(240, 40));
+
+        Runnable syncVisual = () -> {
+            boolean sel = cb.isSelected();
+            cb.setBackground(sel ? selectedBg : Color.WHITE);
+            cb.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(sel ? accentColor : new Color(226, 232, 240), sel ? 2 : 1, true),
+                    new EmptyBorder(6, 10, 6, 10)
+            ));
+        };
+        syncVisual.run();
+
+        cb.addActionListener(e -> {
+            syncVisual.run();
+            if (onToggle != null) onToggle.run();
+        });
+        return cb;
     }
 
     private void bukaDialogEditJadwal(JadwalShift editJadwal) {
@@ -3865,6 +4147,9 @@ public class DashboardFrame extends JFrame {
                 "Data Dipertahankan", JOptionPane.INFORMATION_MESSAGE);
     }
 
+    // =========================================================================
+    // DIALOG HANDOVER BARU (LEBIH MENARIK, INTERAKTIF & TERSTRUKTUR)
+    // =========================================================================
     private void bukaDialogBuatHandover() {
         if (!cekIzinAtauTolak(AksiPriv.BUAT_HANDOVER, null, "Anda tidak memiliki izin membuat handover.")) {
             return;
@@ -3877,21 +4162,50 @@ public class DashboardFrame extends JFrame {
             }
 
             JDialog dlg = new JDialog(this, "Buat Catatan Handover Antar Shift", true);
-            dlg.setSize(540, 480);
-            dlg.setMinimumSize(new Dimension(480, 430));
+            dlg.setSize(640, 620);
+            dlg.setMinimumSize(new Dimension(560, 540));
             dlg.setLocationRelativeTo(this);
 
             JPanel root = new JPanel(new BorderLayout(0, 14));
-            root.setBackground(UITheme.BG_CARD);
+            root.setBackground(UITheme.BG_APP);
             root.setBorder(new EmptyBorder(18, 22, 18, 22));
+
+            // --- Header Card ---
+            JPanel headerCard = UITheme.createCardPanel();
+            headerCard.setLayout(new BorderLayout(12, 6));
+
+            JPanel titleBox = new JPanel();
+            titleBox.setLayout(new BoxLayout(titleBox, BoxLayout.Y_AXIS));
+            titleBox.setOpaque(false);
 
             JLabel lblHeader = new JLabel("Form Serah Terima Shift (Handover)");
             lblHeader.setFont(UITheme.FONT_SUBTITLE);
             lblHeader.setForeground(UITheme.TEXT_PRIMARY);
-            root.add(lblHeader, BorderLayout.NORTH);
 
-            JPanel form = new JPanel(new GridBagLayout());
-            form.setOpaque(false);
+            JLabel lblSub = new JLabel("Petugas: " + userLogin.getNama() + " (@" + userLogin.getUsername()
+                    + ")  •  Tanggal: " + namaHariSingkat(LocalDate.now()) + ", " + LocalDate.now());
+            lblSub.setFont(UITheme.FONT_SMALL);
+            lblSub.setForeground(UITheme.TEXT_SECONDARY);
+
+            titleBox.add(lblHeader);
+            titleBox.add(Box.createVerticalStrut(2));
+            titleBox.add(lblSub);
+
+            JLabel lblFlowBadge = new JLabel();
+            lblFlowBadge.setOpaque(true);
+            lblFlowBadge.setFont(UITheme.FONT_BADGE);
+            lblFlowBadge.setBackground(UITheme.isDarkMode ? new Color(33, 150, 243, 55) : new Color(219, 234, 254));
+            lblFlowBadge.setForeground(UITheme.isDarkMode ? UITheme.BLUE_LIGHT_ACC : new Color(29, 78, 216));
+            lblFlowBadge.setBorder(new EmptyBorder(7, 12, 7, 12));
+            lblFlowBadge.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+
+            headerCard.add(titleBox, BorderLayout.CENTER);
+            headerCard.add(lblFlowBadge, BorderLayout.EAST);
+            root.add(headerCard, BorderLayout.NORTH);
+
+            // --- Body Card ---
+            JPanel bodyCard = UITheme.createCardPanel();
+            bodyCard.setLayout(new GridBagLayout());
             GridBagConstraints gbc = new GridBagConstraints();
             gbc.gridx = 0;
             gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -3906,12 +4220,69 @@ public class DashboardFrame extends JFrame {
             cbTujuan.setRenderer(buatRendererShift());
             cbTujuan.setSelectedIndex(indexShiftBerikutnya(shifts, 0));
 
+            Runnable syncFlowBadge = () -> {
+                Shift a = (Shift) cbAsal.getSelectedItem();
+                Shift t = (Shift) cbTujuan.getSelectedItem();
+                String na = a != null ? a.getNamaShift() : "-";
+                String nt = t != null ? t.getNamaShift() : "-";
+                lblFlowBadge.setText(na + "  ->  " + nt);
+            };
+            syncFlowBadge.run();
+
             cbAsal.addActionListener(ev -> {
                 int idx = cbAsal.getSelectedIndex();
                 if (idx >= 0) {
                     cbTujuan.setSelectedIndex(indexShiftBerikutnya(shifts, idx));
                 }
+                syncFlowBadge.run();
             });
+            cbTujuan.addActionListener(ev -> syncFlowBadge.run());
+
+            JPanel sesiGrid = new JPanel(new GridLayout(1, 2, 12, 0));
+            sesiGrid.setOpaque(false);
+
+            JPanel asalWrap = new JPanel(new BorderLayout(0, 4));
+            asalWrap.setOpaque(false);
+            JLabel lblAsal = new JLabel("Sesi Asal (Menyerahkan)");
+            lblAsal.setFont(UITheme.FONT_BOLD);
+            lblAsal.setForeground(UITheme.TEXT_PRIMARY);
+            asalWrap.add(lblAsal, BorderLayout.NORTH);
+            asalWrap.add(cbAsal, BorderLayout.CENTER);
+
+            JPanel tujuanWrap = new JPanel(new BorderLayout(0, 4));
+            tujuanWrap.setOpaque(false);
+            JLabel lblTujuan = new JLabel("Sesi Tujuan (Menerima)");
+            lblTujuan.setFont(UITheme.FONT_BOLD);
+            lblTujuan.setForeground(UITheme.TEXT_PRIMARY);
+            tujuanWrap.add(lblTujuan, BorderLayout.NORTH);
+            tujuanWrap.add(cbTujuan, BorderLayout.CENTER);
+
+            sesiGrid.add(asalWrap);
+            sesiGrid.add(tujuanWrap);
+
+            // Checklist Kesiapan Serah Terima
+            JPanel checklistCard = new JPanel(new GridLayout(1, 3, 8, 0));
+            checklistCard.setOpaque(true);
+            checklistCard.setBackground(UITheme.isDarkMode ? UITheme.NAVY_CARD_DARK : new Color(248, 250, 252));
+            checklistCard.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(UITheme.BORDER_COLOR, 1, true),
+                    new EmptyBorder(8, 10, 8, 10)
+            ));
+            checklistCard.putClientProperty(FlatClientProperties.STYLE, "arc: 10");
+
+            JCheckBox chkTiket = new JCheckBox("Tiket dicek", true);
+            JCheckBox chkLink = new JCheckBox("Link/Node aman", true);
+            JCheckBox chkAlert = new JCheckBox("Alert dicatat", false);
+            for (JCheckBox c : new JCheckBox[]{chkTiket, chkLink, chkAlert}) {
+                c.setOpaque(false);
+                c.setFont(UITheme.FONT_SMALL);
+                c.setForeground(UITheme.TEXT_PRIMARY);
+                checklistCard.add(c);
+            }
+
+            // Quick Templates
+            JPanel templateRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+            templateRow.setOpaque(false);
 
             JTextArea fRingkasan = new JTextArea(6, 28);
             fRingkasan.setLineWrap(true);
@@ -3920,44 +4291,107 @@ public class DashboardFrame extends JFrame {
             fRingkasan.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT,
                     "Catat tiket yang masih berjalan, status link/node, alert jaringan, dan tindak lanjut untuk sesi berikutnya...");
             JScrollPane spRingkasan = new JScrollPane(fRingkasan);
-            spRingkasan.setPreferredSize(new Dimension(0, 140));
+            spRingkasan.setPreferredSize(new Dimension(0, 150));
+
+            JButton btnTplNormal = UITheme.secondaryButton("Tpl: Normal");
+            btnTplNormal.setFont(UITheme.FONT_SMALL);
+            btnTplNormal.setMargin(new Insets(3, 8, 3, 8));
+            btnTplNormal.addActionListener(ev -> fRingkasan.setText(
+                    "Kondisi jaringan stabil, seluruh link core & distribusi normal. Tidak ada insiden kritis yang menggantung."
+            ));
+
+            JButton btnTplTiket = UITheme.secondaryButton("Tpl: Tiket Aktif");
+            btnTplTiket.setFont(UITheme.FONT_SMALL);
+            btnTplTiket.setMargin(new Insets(3, 8, 3, 8));
+            btnTplTiket.addActionListener(ev -> fRingkasan.setText(
+                    "Terdapat tiket aktif/pending yang perlu dipantau lanjut oleh shift berikutnya. Cek detail di menu Tiket & koordinasi engineer."
+            ));
+
+            JButton btnSisipChecklist = UITheme.secondaryButton("+ Sisipkan Checklist");
+            btnSisipChecklist.setFont(UITheme.FONT_SMALL);
+            btnSisipChecklist.setMargin(new Insets(3, 8, 3, 8));
+            btnSisipChecklist.addActionListener(ev -> {
+                String line = "[Checklist: "
+                        + (chkTiket.isSelected() ? "OK " : "NO ") + "Tiket | "
+                        + (chkLink.isSelected() ? "OK " : "NO ") + "Link | "
+                        + (chkAlert.isSelected() ? "ADA " : "NIHIL ") + "Alert]";
+                String cur = fRingkasan.getText().trim();
+                fRingkasan.setText(cur.isEmpty() ? line : cur + "\n" + line);
+            });
+
+            templateRow.add(btnTplNormal);
+            templateRow.add(btnTplTiket);
+            templateRow.add(btnSisipChecklist);
+
+            JLabel lblCharCount = new JLabel("0 karakter");
+            lblCharCount.setFont(UITheme.FONT_SMALL);
+            lblCharCount.setForeground(UITheme.TEXT_SECONDARY);
+            fRingkasan.getDocument().addDocumentListener(new DocumentListener() {
+                private void update() {
+                    int n = fRingkasan.getText().trim().length();
+                    lblCharCount.setText(n + " karakter");
+                }
+                @Override public void insertUpdate(DocumentEvent e) { update(); }
+                @Override public void removeUpdate(DocumentEvent e) { update(); }
+                @Override public void changedUpdate(DocumentEvent e) { update(); }
+            });
 
             UITheme.styleInputField(cbAsal);
             UITheme.styleInputField(cbTujuan);
             UITheme.styleInputField(fRingkasan);
 
-            Object[][] rows = {
-                    {"Sesi Asal (Menyerahkan)", cbAsal},
-                    {"Sesi Tujuan (Menerima)", cbTujuan},
-                    {"Ringkasan Operasional", spRingkasan}
-            };
+            gbc.gridy = 0;
+            gbc.insets = new Insets(0, 0, 12, 0);
+            bodyCard.add(sesiGrid, gbc);
 
-            int r = 0;
-            for (Object[] item : rows) {
-                JLabel lbl = new JLabel((String) item[0]);
-                lbl.setFont(UITheme.FONT_BOLD);
-                lbl.setForeground(UITheme.TEXT_PRIMARY);
-                gbc.gridy = r++;
-                gbc.insets = new Insets(0, 0, 4, 0);
-                form.add(lbl, gbc);
+            JLabel lblChk = new JLabel("Checklist Verifikasi Shift");
+            lblChk.setFont(UITheme.FONT_BOLD);
+            lblChk.setForeground(UITheme.TEXT_PRIMARY);
+            gbc.gridy = 1;
+            gbc.insets = new Insets(0, 0, 4, 0);
+            bodyCard.add(lblChk, gbc);
 
-                gbc.gridy = r++;
-                gbc.insets = new Insets(0, 0, 11, 0);
-                form.add((Component) item[1], gbc);
-            }
+            gbc.gridy = 2;
+            gbc.insets = new Insets(0, 0, 12, 0);
+            bodyCard.add(checklistCard, gbc);
 
-            root.add(form, BorderLayout.CENTER);
+            JPanel ringkasanHead = new JPanel(new BorderLayout());
+            ringkasanHead.setOpaque(false);
+            JLabel lblRingkasan = new JLabel("Ringkasan Operasional");
+            lblRingkasan.setFont(UITheme.FONT_BOLD);
+            lblRingkasan.setForeground(UITheme.TEXT_PRIMARY);
+            ringkasanHead.add(lblRingkasan, BorderLayout.WEST);
+            ringkasanHead.add(lblCharCount, BorderLayout.EAST);
 
-            JPanel footer = new JPanel(new BorderLayout(0, 8));
-            footer.setOpaque(false);
+            gbc.gridy = 3;
+            gbc.insets = new Insets(0, 0, 4, 0);
+            bodyCard.add(ringkasanHead, gbc);
+
+            gbc.gridy = 4;
+            gbc.insets = new Insets(0, 0, 6, 0);
+            bodyCard.add(templateRow, gbc);
+
+            gbc.gridy = 5;
+            gbc.weighty = 1.0;
+            gbc.fill = GridBagConstraints.BOTH;
+            gbc.insets = new Insets(0, 0, 0, 0);
+            bodyCard.add(spRingkasan, gbc);
+
+            root.add(bodyCard, BorderLayout.CENTER);
+
+            // --- Footer Card ---
+            JPanel footer = UITheme.createCardPanel();
+            footer.setLayout(new BorderLayout(8, 0));
             JLabel lblStatus = new JLabel("Belum di-apply");
             lblStatus.setFont(UITheme.FONT_SMALL);
             lblStatus.setForeground(UITheme.TEXT_SECONDARY);
 
             JPanel btns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
             btns.setOpaque(false);
+            JButton btnBatal = UITheme.secondaryButton("Batal");
             JButton btnApply = UITheme.secondaryButton("Apply");
             JButton btnSimpan = UITheme.primaryButton("OK (Simpan Handover)");
+            btns.add(btnBatal);
             btns.add(btnApply);
             btns.add(btnSimpan);
 
@@ -3985,6 +4419,7 @@ public class DashboardFrame extends JFrame {
                 return true;
             };
 
+            btnBatal.addActionListener(e -> dlg.dispose());
             btnApply.addActionListener(e -> {
                 if (!validasi.getAsBoolean()) return;
                 Shift asal = (Shift) cbAsal.getSelectedItem();
@@ -4029,20 +4464,27 @@ public class DashboardFrame extends JFrame {
             List<Shift> shifts = cacheShifts.isEmpty() ? shiftDAO.ambilSemuaShift() : cacheShifts;
 
             JDialog dlg = new JDialog(this, "Edit Catatan Handover #" + h.getId(), true);
-            dlg.setSize(540, 460);
+            dlg.setSize(580, 500);
             dlg.setLocationRelativeTo(this);
 
             JPanel root = new JPanel(new BorderLayout(0, 14));
-            root.setBackground(UITheme.BG_CARD);
+            root.setBackground(UITheme.BG_APP);
             root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-            JLabel lblHeader = new JLabel("Edit Catatan Serah Terima Shift");
+            JPanel headCard = UITheme.createCardPanel();
+            headCard.setLayout(new BorderLayout(8, 2));
+            JLabel lblHeader = new JLabel("Edit Catatan Serah Terima Shift #" + h.getId());
             lblHeader.setFont(UITheme.FONT_SUBTITLE);
             lblHeader.setForeground(UITheme.TEXT_PRIMARY);
-            root.add(lblHeader, BorderLayout.NORTH);
+            JLabel lblSub = new JLabel("Tanggal: " + namaHariSingkat(h.getTanggal()) + ", " + h.getTanggal());
+            lblSub.setFont(UITheme.FONT_SMALL);
+            lblSub.setForeground(UITheme.TEXT_SECONDARY);
+            headCard.add(lblHeader, BorderLayout.NORTH);
+            headCard.add(lblSub, BorderLayout.SOUTH);
+            root.add(headCard, BorderLayout.NORTH);
 
-            JPanel form = new JPanel(new GridBagLayout());
-            form.setOpaque(false);
+            JPanel form = UITheme.createCardPanel();
+            form.setLayout(new GridBagLayout());
             GridBagConstraints gbc = new GridBagConstraints();
             gbc.gridx = 0;
             gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -4073,7 +4515,7 @@ public class DashboardFrame extends JFrame {
             fRingkasan.setWrapStyleWord(true);
             fRingkasan.setFont(UITheme.FONT_BODY);
             JScrollPane spRingkasan = new JScrollPane(fRingkasan);
-            spRingkasan.setPreferredSize(new Dimension(0, 140));
+            spRingkasan.setPreferredSize(new Dimension(0, 150));
 
             UITheme.styleInputField(cbAsal);
             UITheme.styleInputField(cbTujuan);

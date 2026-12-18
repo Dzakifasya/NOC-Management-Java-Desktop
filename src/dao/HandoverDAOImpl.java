@@ -1,11 +1,15 @@
 package dao;
+
 import util.KoneksiDB;
 import model.*;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
+
 public class HandoverDAOImpl implements HandoverDAOInterface {
-public List<Handover> ambilSemuaHandover() throws SQLException {
+
+    @Override
+    public List<Handover> ambilSemuaHandover() throws SQLException {
         List<Handover> daftar = new ArrayList<>();
         String sql =
                 "SELECT h.*, sa.nama_shift AS nama_shift_asal, st.nama_shift AS nama_shift_tujuan " +
@@ -43,7 +47,7 @@ public List<Handover> ambilSemuaHandover() throws SQLException {
         return daftar;
     }
 
-private List<HandoverTiket> ambilTiketHandover(Connection conn, int idHandover) throws SQLException {
+    private List<HandoverTiket> ambilTiketHandover(Connection conn, int idHandover) throws SQLException {
         List<HandoverTiket> list = new ArrayList<>();
         String sql =
                 "SELECT ht.*, t.kode AS kode_tiket " +
@@ -68,7 +72,8 @@ private List<HandoverTiket> ambilTiketHandover(Connection conn, int idHandover) 
         return list;
     }
 
-public void simpanHandoverBaru(Handover h) throws SQLException {
+    @Override
+    public void simpanHandoverBaru(Handover h) throws SQLException {
         String sqlHandover =
                 "INSERT INTO handover (tanggal, id_shift_asal, id_shift_tujuan, id_pembuat, ringkasan, status, dibuat) " +
                         "VALUES (?, ?, ?, ?, ?, ?, NOW()) RETURNING id";
@@ -114,7 +119,8 @@ public void simpanHandoverBaru(Handover h) throws SQLException {
         }
     }
 
-public void updateHandover(Handover h) throws SQLException {
+    @Override
+    public void updateHandover(Handover h) throws SQLException {
         String sql = "UPDATE handover SET id_shift_asal = ?, id_shift_tujuan = ?, ringkasan = ? WHERE id = ?";
         try (Connection conn = KoneksiDB.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -129,12 +135,38 @@ public void updateHandover(Handover h) throws SQLException {
         }
     }
 
-public void hapusHandover(int idHandover) throws SQLException {
-        throw new SQLException("Penghapusan handover dinonaktifkan agar catatan handover "
-                + "dan daftar tiket yang diserahkan tetap tersimpan.");
+    @Override
+    public void hapusHandover(int idHandover) throws SQLException {
+        String sqlDetail = "DELETE FROM handover_tiket WHERE id_handover = ?";
+        String sqlHandover = "DELETE FROM handover WHERE id = ?";
+
+        try (Connection conn = KoneksiDB.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement psDet = conn.prepareStatement(sqlDetail)) {
+                    psDet.setInt(1, idHandover);
+                    psDet.executeUpdate();
+                }
+                int affected;
+                try (PreparedStatement psHo = conn.prepareStatement(sqlHandover)) {
+                    psHo.setInt(1, idHandover);
+                    affected = psHo.executeUpdate();
+                }
+                if (affected == 0) {
+                    throw new SQLException("Handover dengan ID " + idHandover + " tidak ditemukan.");
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
     }
 
-public void updateStatusHandover(Handover h) throws SQLException {
+    @Override
+    public void updateStatusHandover(Handover h) throws SQLException {
         String sql = "UPDATE handover SET status = ?, id_penerima = ?, diterima_pada = ? WHERE id = ?";
         try (Connection conn = KoneksiDB.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -143,22 +175,24 @@ public void updateStatusHandover(Handover h) throws SQLException {
             else ps.setNull(2, Types.INTEGER);
             ps.setTimestamp(3, h.getDiterimaPada() != null ? Timestamp.valueOf(h.getDiterimaPada()) : null);
             ps.setInt(4, h.getId());
-            ps.executeUpdate();
+            int affected = ps.executeUpdate();
+            if (affected == 0) {
+                throw new SQLException("Handover dengan ID " + h.getId() + " tidak ditemukan.");
+            }
         }
     }
 
-    /** Entry point diagnostik yang dipertahankan dari implementasi sebelumnya. */
     public static void main(String[] args) {
         try {
             System.out.println("=== JADWAL SHIFT ===");
             for (JadwalShift j : new JadwalShiftDAOImpl().ambilSemuaJadwal()) {
                 System.out.println("- " + j.getTanggal() + " | " + j.getNamaShift() + " : " + j.getNamaPengguna());
             }
-            System.out.println("\\n=== HANDOVER SHIFT ===");
+            System.out.println("\n=== HANDOVER SHIFT ===");
             for (Handover h : new HandoverDAOImpl().ambilSemuaHandover()) {
                 System.out.println("- [" + h.getStatus() + "] " + h.teksNotifikasi());
             }
-            System.out.println("\\n=== KNOWLEDGE BASE ===");
+            System.out.println("\n=== KNOWLEDGE BASE ===");
             for (Troubleshooting tr : new TroubleshootingDAOImpl().ambilSemuaTroubleshooting()) {
                 System.out.println("- " + tr.getJudul() + " (Oleh: " + tr.getNamaPenulis() + ")");
             }
