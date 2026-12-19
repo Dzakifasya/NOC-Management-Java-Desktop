@@ -46,9 +46,12 @@ import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -89,18 +92,17 @@ public class DashboardFrame extends JFrame {
     private final Set<String> grupTerlipat = new HashSet<>();
 
     // KPI & Petugas Sedang Bertugas Halaman Dashboard Utama
-    private JLabel dashKpiTotal, dashKpiAktif, dashKpiPending, dashKpiShiftHariIni, dashKpiHoPending, dashKpiTotalKb;
+    private JLabel dashKpiTotal, dashKpiAktif, dashKpiPending, dashKpiShiftHariIni;
     private JLabel lblSedangBertugasNoc;
     private JLabel lblSedangBertugasEngineer;
 
-    // Tabel Ringkasan Halaman Dashboard Utama
-    private DefaultTableModel modelDashTiket;
-    private DefaultTableModel modelDashShift;
-    private DefaultTableModel modelDashHandover;
-    private DefaultTableModel modelDashKb;
+    // Tabel Laporan JOIN Halaman Dashboard Utama
+    private DefaultTableModel modelDashLaporanTiket;
+    private JTable tblDashLaporanTiket;
 
     // Cache master data
     private List<Tiket> cacheTiket = new ArrayList<>();
+    private List<LaporanTiket> cacheLaporanTiket = new ArrayList<>();
     private List<Client> cacheClients = new ArrayList<>();
     private List<Shift> cacheShifts = new ArrayList<>();
     private final Map<Integer, Pengguna> mapPengguna = new HashMap<>();
@@ -118,11 +120,12 @@ public class DashboardFrame extends JFrame {
     private DefaultTableModel modelJadwal;
     private JTable tblJadwal;
     private JTextField txtCariJadwal;
-    private JComboBox<String> cbFilterShiftJadwal;
     private JComboBox<String> cbFilterPeriodeJadwal;
+    private LocalDate tanggalAcuanJadwal = LocalDate.now();
     private List<JadwalShift> cacheJadwal = new ArrayList<>();
     private final List<JadwalShift> barisJadwalMap = new ArrayList<>();
     private final List<String> grupKeyJadwalMap = new ArrayList<>();
+    private final List<LocalDate> tanggalSlotJadwalMap = new ArrayList<>();
 
     // Halaman Handover
     private DefaultTableModel modelHandover;
@@ -410,7 +413,7 @@ public class DashboardFrame extends JFrame {
         menuContainer.add(lblMainSec);
 
         JButton navDashboard = buatTombolSidebar("Dashboard", "DASHBOARD",
-                "Dashboard Utama Operasional", "Rangkuman kondisi tiket, jadwal shift, handover, dan SOP");
+                "Dashboard Utama Operasional", "Rangkuman tiket, petugas bertugas, dan laporan tiket operasional JOIN");
         JButton navTiket = buatTombolSidebar("Tiket", "TIKET",
                 "Manajemen Tiket NOC", "Kelola insiden jaringan, assignment engineer, status pending, dan penyelesaian");
         JButton navShift = buatTombolSidebar("Jadwal Shift", "SHIFT",
@@ -508,7 +511,7 @@ public class DashboardFrame extends JFrame {
         lblPageTitle.setForeground(UITheme.TEXT_PRIMARY);
         lblPageTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        lblPageSub = new JLabel("Rangkuman kondisi tiket, jadwal shift, handover, dan SOP");
+        lblPageSub = new JLabel("Rangkuman tiket, petugas bertugas, dan laporan tiket operasional JOIN");
         lblPageSub.setFont(UITheme.FONT_SMALL);
         lblPageSub.setForeground(UITheme.TEXT_SECONDARY);
         lblPageSub.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -524,12 +527,7 @@ public class DashboardFrame extends JFrame {
         btnToggleTheme.setPreferredSize(new Dimension(btnToggleTheme.getPreferredSize().width, 34));
         btnToggleTheme.addActionListener(e -> gantiModeTema(!UITheme.isDarkMode));
 
-        JButton btnRefresh = UITheme.primaryButton("Refresh Data");
-        btnRefresh.setPreferredSize(new Dimension(btnRefresh.getPreferredSize().width, 34));
-        btnRefresh.addActionListener(e -> muatSemuaData());
-
         headerActions.add(btnToggleTheme);
-        headerActions.add(btnRefresh);
 
         topHeader.add(titleGroup, BorderLayout.CENTER);
         topHeader.add(headerActions, BorderLayout.EAST);
@@ -910,7 +908,7 @@ public class DashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // HALAMAN 1: DASHBOARD UTAMA
+    // HALAMAN 1: DASHBOARD UTAMA (KPI + PETUGAS BERTUGAS + LAPORAN JOIN)
     // =========================================================================
     private void rapikanTombolHeaderDashboard(JButton btn) {
         btn.setFont(new Font("Segoe UI", Font.BOLD, 11));
@@ -942,153 +940,91 @@ public class DashboardFrame extends JFrame {
         JPanel topStack = new JPanel(new BorderLayout(0, 12));
         topStack.setOpaque(false);
 
-        JPanel kpiGrid = new JPanel(new GridLayout(1, 6, 14, 0));
+        JPanel kpiGrid = new JPanel(new GridLayout(1, 4, 14, 0));
         kpiGrid.setOpaque(false);
 
         dashKpiTotal = new JLabel("0");
         dashKpiAktif = new JLabel("0");
         dashKpiPending = new JLabel("0");
         dashKpiShiftHariIni = new JLabel("0");
-        dashKpiHoPending = new JLabel("0");
-        dashKpiTotalKb = new JLabel("0");
 
         kpiGrid.add(buatKartuKpi("TOTAL TIKET", dashKpiTotal, UITheme.TEXT_PRIMARY, UITheme.BLUE_PRIMARY));
         kpiGrid.add(buatKartuKpi("TIKET AKTIF", dashKpiAktif, UITheme.BLUE_LIGHT_ACC, UITheme.BLUE_LIGHT_ACC));
         kpiGrid.add(buatKartuKpi("TIKET PENDING", dashKpiPending, UITheme.DANGER, UITheme.DANGER));
         kpiGrid.add(buatKartuKpi("SHIFT HARI INI", dashKpiShiftHariIni, UITheme.BLUE_PRIMARY, UITheme.BLUE_PRIMARY));
-        kpiGrid.add(buatKartuKpi("HANDOVER PENDING", dashKpiHoPending, UITheme.WARNING, UITheme.WARNING));
-        kpiGrid.add(buatKartuKpi("ARTIKEL SOP (KB)", dashKpiTotalKb, UITheme.SUCCESS, UITheme.SUCCESS));
 
         topStack.add(kpiGrid, BorderLayout.NORTH);
         topStack.add(buatPanelSedangBertugas(), BorderLayout.SOUTH);
 
-        JPanel summaryGrid = new JPanel(new GridLayout(2, 2, 18, 18));
-        summaryGrid.setOpaque(false);
+        JPanel cardLaporanTiket = UITheme.createCardPanel();
+        cardLaporanTiket.setLayout(new BorderLayout(0, 10));
 
-        // 1. Kartu Ringkasan Tiket Aktif
-        JPanel cardSumTiket = UITheme.createCardPanel();
-        cardSumTiket.setLayout(new BorderLayout(0, 12));
-        JPanel headTiket = new JPanel(new BorderLayout(10, 0));
-        headTiket.setOpaque(false);
-        JLabel lblST = new JLabel("Ringkasan Tiket Aktif");
-        lblST.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        lblST.setForeground(UITheme.TEXT_PRIMARY);
+        JPanel headLaporan = new JPanel(new BorderLayout(10, 0));
+        headLaporan.setOpaque(false);
 
-        JPanel linksTiket = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        linksTiket.setOpaque(false);
-        JButton btnKeTiket = UITheme.primaryButton("Tiket >");
-        rapikanTombolHeaderDashboard(btnKeTiket);
-        btnKeTiket.addActionListener(e -> pindahHalaman("TIKET"));
-        linksTiket.add(btnKeTiket);
-        headTiket.add(lblST, BorderLayout.CENTER);
-        headTiket.add(linksTiket, BorderLayout.EAST);
+        JPanel judulLaporanBox = new JPanel();
+        judulLaporanBox.setLayout(new BoxLayout(judulLaporanBox, BoxLayout.Y_AXIS));
+        judulLaporanBox.setOpaque(false);
 
-        modelDashTiket = new DefaultTableModel(new String[]{"Kode", "Judul", "Pembuat", "Status"}, 0) {
+        JLabel lblLap = new JLabel("Laporan Tiket Operasional (JOIN)");
+        lblLap.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        lblLap.setForeground(UITheme.TEXT_PRIMARY);
+
+        JLabel lblLapSub = new JLabel("Rekap tiket lintas tabel (tiket, client, kategori_tiket, pengguna) — klik untuk buka halaman Tiket");
+        lblLapSub.setFont(UITheme.FONT_SMALL);
+        lblLapSub.setForeground(UITheme.TEXT_SECONDARY);
+
+        judulLaporanBox.add(lblLap);
+        judulLaporanBox.add(lblLapSub);
+
+        JButton btnKeDetailTiket = UITheme.secondaryButton("Kelola Tiket >");
+        rapikanTombolHeaderDashboard(btnKeDetailTiket);
+        btnKeDetailTiket.addActionListener(e -> pindahHalaman("TIKET"));
+
+        headLaporan.add(judulLaporanBox, BorderLayout.CENTER);
+        headLaporan.add(btnKeDetailTiket, BorderLayout.EAST);
+
+        modelDashLaporanTiket = new DefaultTableModel(
+                new String[]{"Kode", "Judul", "Client", "Kategori", "Prioritas", "Status", "Pembuat", "Engineer"}, 0
+        ) {
             @Override public boolean isCellEditable(int r, int c) { return false; }
         };
-        JTable tblDashTiket = new JTable(modelDashTiket);
-        UITheme.styleTable(tblDashTiket);
-        tblDashTiket.setRowHeight(32);
-        tblDashTiket.getColumnModel().getColumn(3).setCellRenderer(new UITheme.StatusBadgeRenderer());
-        tblDashTiket.getColumnModel().getColumn(0).setPreferredWidth(90);
-        tblDashTiket.getColumnModel().getColumn(1).setPreferredWidth(155);
-        tblDashTiket.getColumnModel().getColumn(2).setPreferredWidth(95);
-        tblDashTiket.getColumnModel().getColumn(3).setPreferredWidth(95);
+        tblDashLaporanTiket = new JTable(modelDashLaporanTiket);
+        UITheme.styleTable(tblDashLaporanTiket);
+        tblDashLaporanTiket.setRowHeight(32);
+        tblDashLaporanTiket.getColumnModel().getColumn(4).setCellRenderer(new UITheme.StatusBadgeRenderer());
+        tblDashLaporanTiket.getColumnModel().getColumn(5).setCellRenderer(new UITheme.StatusBadgeRenderer());
+        tblDashLaporanTiket.getColumnModel().getColumn(0).setPreferredWidth(115);
+        tblDashLaporanTiket.getColumnModel().getColumn(1).setPreferredWidth(210);
+        tblDashLaporanTiket.getColumnModel().getColumn(2).setPreferredWidth(145);
+        tblDashLaporanTiket.getColumnModel().getColumn(3).setPreferredWidth(125);
+        tblDashLaporanTiket.getColumnModel().getColumn(4).setPreferredWidth(95);
+        tblDashLaporanTiket.getColumnModel().getColumn(5).setPreferredWidth(105);
+        tblDashLaporanTiket.getColumnModel().getColumn(6).setPreferredWidth(135);
+        tblDashLaporanTiket.getColumnModel().getColumn(7).setPreferredWidth(135);
 
-        cardSumTiket.add(headTiket, BorderLayout.NORTH);
-        cardSumTiket.add(new JScrollPane(tblDashTiket), BorderLayout.CENTER);
+        tblDashLaporanTiket.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        tblDashLaporanTiket.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e)) {
+                    int row = tblDashLaporanTiket.rowAtPoint(e.getPoint());
+                    if (row >= 0) {
+                        Object kodeObj = modelDashLaporanTiket.getValueAt(row, 0);
+                        pindahHalaman("TIKET");
+                        if (kodeObj != null && txtCariTiket != null) {
+                            txtCariTiket.setText(kodeObj.toString());
+                        }
+                    }
+                }
+            }
+        });
 
-        // 2. Kartu Ringkasan Jadwal Shift Petugas
-        JPanel cardSumShift = UITheme.createCardPanel();
-        cardSumShift.setLayout(new BorderLayout(0, 12));
-        JPanel headShift = new JPanel(new BorderLayout(10, 0));
-        headShift.setOpaque(false);
-        JLabel lblSS = new JLabel("Ringkasan Jadwal Shift Petugas");
-        lblSS.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        lblSS.setForeground(UITheme.TEXT_PRIMARY);
-        JButton btnKeShift = UITheme.secondaryButton("Shift >");
-        rapikanTombolHeaderDashboard(btnKeShift);
-        btnKeShift.addActionListener(e -> pindahHalaman("SHIFT"));
-        headShift.add(lblSS, BorderLayout.CENTER);
-        headShift.add(btnKeShift, BorderLayout.EAST);
-
-        modelDashShift = new DefaultTableModel(new String[]{"Hari & Tanggal", "Sesi Shift", "Nama Petugas", "Jabatan"}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable tblDashShift = new JTable(modelDashShift);
-        UITheme.styleTable(tblDashShift);
-        tblDashShift.setRowHeight(32);
-        tblDashShift.getColumnModel().getColumn(0).setPreferredWidth(135);
-        tblDashShift.getColumnModel().getColumn(1).setPreferredWidth(80);
-        tblDashShift.getColumnModel().getColumn(2).setPreferredWidth(125);
-        tblDashShift.getColumnModel().getColumn(3).setPreferredWidth(95);
-
-        cardSumShift.add(headShift, BorderLayout.NORTH);
-        cardSumShift.add(new JScrollPane(tblDashShift), BorderLayout.CENTER);
-
-        // 3. Kartu Ringkasan Handover Antar Shift
-        JPanel cardSumHo = UITheme.createCardPanel();
-        cardSumHo.setLayout(new BorderLayout(0, 12));
-        JPanel headHo = new JPanel(new BorderLayout(10, 0));
-        headHo.setOpaque(false);
-        JLabel lblSH = new JLabel("Ringkasan Handover Antar Shift");
-        lblSH.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        lblSH.setForeground(UITheme.TEXT_PRIMARY);
-        JButton btnKeHo = UITheme.secondaryButton("Handover >");
-        rapikanTombolHeaderDashboard(btnKeHo);
-        btnKeHo.addActionListener(e -> pindahHalaman("HANDOVER"));
-        headHo.add(lblSH, BorderLayout.CENTER);
-        headHo.add(btnKeHo, BorderLayout.EAST);
-
-        modelDashHandover = new DefaultTableModel(new String[]{"Tanggal", "Sesi -> Sesi", "Status", "Ringkasan"}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable tblDashHo = new JTable(modelDashHandover);
-        UITheme.styleTable(tblDashHo);
-        tblDashHo.setRowHeight(32);
-        tblDashHo.getColumnModel().getColumn(2).setCellRenderer(new UITheme.StatusBadgeRenderer());
-        tblDashHo.getColumnModel().getColumn(0).setPreferredWidth(95);
-        tblDashHo.getColumnModel().getColumn(1).setPreferredWidth(110);
-        tblDashHo.getColumnModel().getColumn(2).setPreferredWidth(105);
-        tblDashHo.getColumnModel().getColumn(3).setPreferredWidth(145);
-
-        cardSumHo.add(headHo, BorderLayout.NORTH);
-        cardSumHo.add(new JScrollPane(tblDashHo), BorderLayout.CENTER);
-
-        // 4. Kartu Ringkasan Knowledge Base (SOP)
-        JPanel cardSumKb = UITheme.createCardPanel();
-        cardSumKb.setLayout(new BorderLayout(0, 12));
-        JPanel headKb = new JPanel(new BorderLayout(10, 0));
-        headKb.setOpaque(false);
-        JLabel lblSK = new JLabel("Ringkasan Knowledge Base (SOP)");
-        lblSK.setFont(new Font("Segoe UI", Font.BOLD, 13));
-        lblSK.setForeground(UITheme.TEXT_PRIMARY);
-        JButton btnKeKb = UITheme.secondaryButton("SOP >");
-        rapikanTombolHeaderDashboard(btnKeKb);
-        btnKeKb.addActionListener(e -> pindahHalaman("KB"));
-        headKb.add(lblSK, BorderLayout.CENTER);
-        headKb.add(btnKeKb, BorderLayout.EAST);
-
-        modelDashKb = new DefaultTableModel(new String[]{"Judul Panduan", "Gejala Utama", "Penulis"}, 0) {
-            @Override public boolean isCellEditable(int r, int c) { return false; }
-        };
-        JTable tblDashKb = new JTable(modelDashKb);
-        UITheme.styleTable(tblDashKb);
-        tblDashKb.setRowHeight(32);
-        tblDashKb.getColumnModel().getColumn(0).setPreferredWidth(165);
-        tblDashKb.getColumnModel().getColumn(1).setPreferredWidth(145);
-        tblDashKb.getColumnModel().getColumn(2).setPreferredWidth(110);
-
-        cardSumKb.add(headKb, BorderLayout.NORTH);
-        cardSumKb.add(new JScrollPane(tblDashKb), BorderLayout.CENTER);
-
-        summaryGrid.add(cardSumTiket);
-        summaryGrid.add(cardSumShift);
-        summaryGrid.add(cardSumHo);
-        summaryGrid.add(cardSumKb);
+        cardLaporanTiket.add(headLaporan, BorderLayout.NORTH);
+        cardLaporanTiket.add(new JScrollPane(tblDashLaporanTiket), BorderLayout.CENTER);
 
         page.add(topStack, BorderLayout.NORTH);
-        page.add(summaryGrid, BorderLayout.CENTER);
+        page.add(cardLaporanTiket, BorderLayout.CENTER);
         return page;
     }
 
@@ -1281,7 +1217,7 @@ public class DashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // HALAMAN 4: JADWAL SHIFT (PISAH NOC vs ENGINEER + KOLOM JABATAN/PERAN)
+    // HALAMAN 4: JADWAL SHIFT (PERIODE: HARI INI, MINGGU INI, BULAN INI, MINGGU DEPAN, SEMUA TANGGAL)
     // =========================================================================
     private JPanel buatHalamanJadwalShift() {
         JPanel cardJadwal = UITheme.createCardPanel();
@@ -1291,7 +1227,7 @@ public class DashboardFrame extends JFrame {
 
         txtCariJadwal = new JTextField(18);
         txtCariJadwal.putClientProperty(FlatClientProperties.PLACEHOLDER_TEXT, "Cari petugas, jabatan, hari, sesi...");
-        styleModernFilterInput(txtCariJadwal, 220, 36);
+        styleModernFilterInput(txtCariJadwal, 230, 36);
         txtCariJadwal.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent e) { filterTabelJadwal(); }
             @Override public void removeUpdate(DocumentEvent e) { filterTabelJadwal(); }
@@ -1300,26 +1236,17 @@ public class DashboardFrame extends JFrame {
 
         cbFilterPeriodeJadwal = new JComboBox<>(new String[]{
                 "Hari Ini",
-                "7 Hari Terakhir",
-                "1 Bulan (30 Hari)",
+                "Minggu Ini",
+                "Bulan Ini",
+                "Minggu Depan",
                 "Semua Tanggal"
         });
-        cbFilterPeriodeJadwal.setSelectedIndex(0);
-        styleModernFilterInput(cbFilterPeriodeJadwal, 165, 36);
+        cbFilterPeriodeJadwal.setSelectedIndex(1); // Default: Minggu Ini
+        styleModernFilterInput(cbFilterPeriodeJadwal, 185, 36);
         cbFilterPeriodeJadwal.addActionListener(e -> filterTabelJadwal());
-
-        cbFilterShiftJadwal = new JComboBox<>(new String[]{
-                "Semua Sesi",
-                "Pagi",
-                "Sore",
-                "Malam"
-        });
-        styleModernFilterInput(cbFilterShiftJadwal, 145, 36);
-        cbFilterShiftJadwal.addActionListener(e -> filterTabelJadwal());
 
         filterLeft.add(txtCariJadwal);
         filterLeft.add(cbFilterPeriodeJadwal);
-        filterLeft.add(cbFilterShiftJadwal);
 
         JPanel actionRight = new JPanel();
 
@@ -1328,7 +1255,7 @@ public class DashboardFrame extends JFrame {
         btnTambahJadwal.setEnabled(boleh(AksiPriv.KELOLA_JADWAL));
         btnEditJadwal.setEnabled(boleh(AksiPriv.KELOLA_JADWAL));
 
-        btnTambahJadwal.addActionListener(e -> bukaDialogTambahJadwal());
+        btnTambahJadwal.addActionListener(e -> bukaDialogTambahJadwal(tanggalAcuanJadwal));
         btnEditJadwal.addActionListener(e -> bukaDialogEditJadwal(getJadwalTerpilih()));
 
         actionRight.add(btnTambahJadwal);
@@ -1418,6 +1345,21 @@ public class DashboardFrame extends JFrame {
 
         pasangInteraksiDropdownTabel(tblJadwal, barisJadwalMap, grupKeyJadwalMap, this::filterTabelJadwal);
 
+        tblJadwal.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(e)) {
+                    int row = tblJadwal.rowAtPoint(e.getPoint());
+                    if (row >= 0 && row < tanggalSlotJadwalMap.size() && isHeaderGrup(row, barisJadwalMap)) {
+                        LocalDate tglSlot = tanggalSlotJadwalMap.get(row);
+                        if (tglSlot != null && boleh(AksiPriv.KELOLA_JADWAL)) {
+                            bukaDialogTambahJadwal(tglSlot);
+                        }
+                    }
+                }
+            }
+        });
+
         cardJadwal.add(toolbar, BorderLayout.NORTH);
         cardJadwal.add(new JScrollPane(tblJadwal), BorderLayout.CENTER);
         return cardJadwal;
@@ -1430,7 +1372,6 @@ public class DashboardFrame extends JFrame {
         JPanel page = new JPanel(new BorderLayout(0, 12));
         page.setOpaque(false);
 
-        // Mini KPI strip khusus Handover
         JPanel hoKpiGrid = new JPanel(new GridLayout(1, 4, 12, 0));
         hoKpiGrid.setOpaque(false);
 
@@ -1603,7 +1544,6 @@ public class DashboardFrame extends JFrame {
             }
         });
 
-        // Panel Preview Ringkas Handover Terpilih di Bawah Tabel
         JPanel previewCard = new JPanel(new BorderLayout(8, 4));
         previewCard.setOpaque(true);
         previewCard.setBackground(UITheme.isDarkMode ? UITheme.NAVY_CARD_DARK : new Color(248, 250, 252));
@@ -1958,6 +1898,7 @@ public class DashboardFrame extends JFrame {
             cacheShifts = shiftDAO.ambilSemuaShift();
 
             cacheTiket = tiketDAO.ambilSemua();
+            cacheLaporanTiket = tiketDAO.ambilLaporanTiket();
             filterTabelTiket();
 
             cacheJadwal = jadwalDAO.ambilSemuaJadwal();
@@ -2051,102 +1992,126 @@ public class DashboardFrame extends JFrame {
     }
 
     // =========================================================================
-    // FILTER & DROPDOWN BUKA/TUTUP TABEL JADWAL SHIFT (PISAH NOC & ENGINEER)
+    // FILTER & DROPDOWN BUKA/TUTUP TABEL JADWAL SHIFT
     // =========================================================================
     private void filterTabelJadwal() {
         if (modelJadwal == null || txtCariJadwal == null) return;
         String kw = txtCariJadwal.getText().trim().toLowerCase();
-        String periode = (String) cbFilterPeriodeJadwal.getSelectedItem();
-        String filterShift = (String) cbFilterShiftJadwal.getSelectedItem();
-        LocalDate hariIni = LocalDate.now();
-        boolean hanyaHariIni = "Hari Ini".equals(periode);
+        String periode = cbFilterPeriodeJadwal != null ? (String) cbFilterPeriodeJadwal.getSelectedItem() : "Minggu Ini";
 
-        LocalDate batasMulai = null;
-        if ("7 Hari Terakhir".equals(periode)) {
-            batasMulai = hariIni.minusDays(7);
-        } else if ("1 Bulan (30 Hari)".equals(periode)) {
-            batasMulai = hariIni.minusDays(30);
+        LocalDate hariIni = LocalDate.now();
+        LocalDate startDate;
+        LocalDate endDate;
+        boolean generateSlots = true;
+
+        if ("Hari Ini".equals(periode)) {
+            startDate = hariIni;
+            endDate = hariIni;
+        } else if ("Minggu Ini".equals(periode)) {
+            // Hari ini sampai 7 hari ke depan (total 8 hari termasuk hari ini)
+            startDate = hariIni;
+            endDate = hariIni.plusDays(7);
+        } else if ("Bulan Ini".equals(periode)) {
+            YearMonth ym = YearMonth.from(hariIni);
+            startDate = ym.atDay(1);
+            endDate = ym.atEndOfMonth();
+        } else if ("Minggu Depan".equals(periode)) {
+            LocalDate awalMingguDepan = hariIni.with(TemporalAdjusters.next(DayOfWeek.MONDAY));
+            startDate = awalMingguDepan;
+            endDate = awalMingguDepan.plusDays(6);
+        } else if ("Semua Tanggal".equals(periode)) {
+            startDate = LocalDate.MIN;
+            endDate = LocalDate.MAX;
+            generateSlots = false;
+        } else {
+            startDate = hariIni;
+            endDate = hariIni.plusDays(7);
         }
 
-        List<JadwalShift> hariIniNoc = new ArrayList<>();
-        List<JadwalShift> hariIniEng = new ArrayList<>();
-        List<JadwalShift> lainnyaNoc = new ArrayList<>();
-        List<JadwalShift> lainnyaEng = new ArrayList<>();
+        Map<LocalDate, List<JadwalShift>> nocByDate = new LinkedHashMap<>();
+        Map<LocalDate, List<JadwalShift>> engByDate = new LinkedHashMap<>();
+
+        if (generateSlots && !startDate.equals(LocalDate.MIN) && !endDate.equals(LocalDate.MAX)) {
+            for (LocalDate d = startDate; !d.isAfter(endDate); d = d.plusDays(1)) {
+                nocByDate.put(d, new ArrayList<>());
+                engByDate.put(d, new ArrayList<>());
+            }
+        }
 
         for (JadwalShift j : cacheJadwal) {
             if (j.getTanggal() == null) continue;
-            if (hanyaHariIni && !hariIni.equals(j.getTanggal())) {
-                continue;
-            }
-            if (!hanyaHariIni && batasMulai != null && j.getTanggal().isBefore(batasMulai)) {
-                continue;
-            }
-            if (filterShift != null && !"Semua Sesi".equals(filterShift)) {
-                String ns = j.getNamaShift() != null ? j.getNamaShift().toLowerCase() : "";
-                if (!ns.contains(filterShift.toLowerCase())) continue;
-            }
-            String hariIndo = namaHariSingkat(j.getTanggal()).toLowerCase();
+            LocalDate tgl = j.getTanggal();
+            if (tgl.isBefore(startDate) || tgl.isAfter(endDate)) continue;
+
+            String hariIndo = namaHariSingkat(tgl);
             String peranLabel = ambilLabelPeranJadwal(j).toLowerCase();
             boolean matchText = kw.isEmpty()
                     || (j.getNamaPengguna() != null && j.getNamaPengguna().toLowerCase().contains(kw))
                     || (j.getNamaShift() != null && j.getNamaShift().toLowerCase().contains(kw))
                     || peranLabel.contains(kw)
-                    || hariIndo.contains(kw)
-                    || j.getTanggal().toString().contains(kw);
+                    || hariIndo.toLowerCase().contains(kw)
+                    || tgl.toString().contains(kw);
             if (!matchText) continue;
 
-            boolean isNoc = isNocRole(j);
-            if (hariIni.equals(j.getTanggal())) {
-                if (isNoc) hariIniNoc.add(j);
-                else hariIniEng.add(j);
+            if (isNocRole(j)) {
+                nocByDate.computeIfAbsent(tgl, k -> new ArrayList<>()).add(j);
             } else {
-                if (isNoc) lainnyaNoc.add(j);
-                else lainnyaEng.add(j);
+                engByDate.computeIfAbsent(tgl, k -> new ArrayList<>()).add(j);
             }
         }
 
-        Comparator<JadwalShift> urutTanggalDanSesi = Comparator
-                .comparing(JadwalShift::getTanggal, Comparator.reverseOrder())
-                .thenComparingInt(JadwalShift::getIdShift)
-                .thenComparing(j -> ambilLabelPeranJadwal(j))
-                .thenComparing(j -> j.getNamaPengguna() == null ? "" : j.getNamaPengguna());
+        List<LocalDate> semuaTanggal = new ArrayList<>();
+        Set<LocalDate> union = new HashSet<>();
+        union.addAll(nocByDate.keySet());
+        union.addAll(engByDate.keySet());
+        semuaTanggal.addAll(union);
+        semuaTanggal.sort(Comparator.naturalOrder());
 
-        hariIniNoc.sort(urutTanggalDanSesi);
-        hariIniEng.sort(urutTanggalDanSesi);
-        lainnyaNoc.sort(urutTanggalDanSesi);
-        lainnyaEng.sort(urutTanggalDanSesi);
+        Comparator<JadwalShift> urutSesi = Comparator
+                .comparingInt(JadwalShift::getIdShift)
+                .thenComparing(this::ambilLabelPeranJadwal)
+                .thenComparing(j -> j.getNamaPengguna() == null ? "" : j.getNamaPengguna());
 
         modelJadwal.setRowCount(0);
         barisJadwalMap.clear();
         grupKeyJadwalMap.clear();
+        tanggalSlotJadwalMap.clear();
 
-        // --- HARI INI: TIM NOC ---
-        tambahSeksiJadwal("SHIFT_HARI_INI_NOC", "HARI INI — NOC",
-                "TIM NOC / LEAD NOC (" + hariIniNoc.size() + " PETUGAS)",
-                hariIniNoc, "Belum ada jadwal Tim NOC hari ini.");
+        for (LocalDate d : semuaTanggal) {
+            List<JadwalShift> listNoc = nocByDate.getOrDefault(d, new ArrayList<>());
+            List<JadwalShift> listEng = engByDate.getOrDefault(d, new ArrayList<>());
+            listNoc.sort(urutSesi);
+            listEng.sort(urutSesi);
 
-        // --- HARI INI: TIM ENGINEER ---
-        tambahSeksiJadwal("SHIFT_HARI_INI_ENG", "HARI INI — ENGINEER",
-                "TIM ENGINEER / LEAD ENGINEER (" + hariIniEng.size() + " PETUGAS)",
-                hariIniEng, "Belum ada jadwal Tim Engineer hari ini.");
+            String tagHari = d.equals(hariIni)
+                    ? "HARI INI"
+                    : (d.equals(hariIni.plusDays(1)) ? "BESOK" : namaHariSingkat(d).toUpperCase());
+            String prefix = tagHari + " (" + d + ")";
 
-        if (!hanyaHariIni) {
-            // --- TANGGAL LAIN: TIM NOC ---
-            tambahSeksiJadwal("SHIFT_LAINNYA_NOC", "TANGGAL LAIN — NOC",
-                    "TIM NOC / LEAD NOC (" + lainnyaNoc.size() + " PETUGAS)",
-                    lainnyaNoc, "Tidak ada jadwal Tim NOC pada tanggal lainnya.");
-
-            // --- TANGGAL LAIN: TIM ENGINEER ---
-            tambahSeksiJadwal("SHIFT_LAINNYA_ENG", "TANGGAL LAIN — ENGINEER",
-                    "TIM ENGINEER / LEAD ENGINEER (" + lainnyaEng.size() + " PETUGAS)",
-                    lainnyaEng, "Tidak ada jadwal Tim Engineer pada tanggal lainnya.");
+            tambahSeksiJadwal(
+                    "SHIFT_" + d + "_NOC",
+                    prefix + " — NOC",
+                    "TIM NOC / LEAD NOC (" + listNoc.size() + " PETUGAS)",
+                    listNoc,
+                    "Slot kosong — klik 2x header untuk pasang jadwal NOC",
+                    d
+            );
+            tambahSeksiJadwal(
+                    "SHIFT_" + d + "_ENG",
+                    prefix + " — ENGINEER",
+                    "TIM ENGINEER / LEAD ENGINEER (" + listEng.size() + " PETUGAS)",
+                    listEng,
+                    "Slot kosong — klik 2x header untuk pasang jadwal Engineer",
+                    d
+            );
         }
     }
 
     private void tambahSeksiJadwal(String groupKey, String labelKiri, String labelTengah,
-                                   List<JadwalShift> data, String pesanKosong) {
+                                   List<JadwalShift> data, String pesanKosong, LocalDate tanggalSlot) {
         barisJadwalMap.add(null);
         grupKeyJadwalMap.add(groupKey);
+        tanggalSlotJadwalMap.add(tanggalSlot);
         modelJadwal.addRow(new Object[]{
                 formatLabelDropdown(groupKey, labelKiri), "", "", labelTengah, "", ""
         });
@@ -2154,16 +2119,18 @@ public class DashboardFrame extends JFrame {
             if (data.isEmpty()) {
                 barisJadwalMap.add(null);
                 grupKeyJadwalMap.add("");
-                modelJadwal.addRow(new Object[]{"-", "-", "-", pesanKosong, "-", "-"});
+                tanggalSlotJadwalMap.add(tanggalSlot);
+                modelJadwal.addRow(new Object[]{namaHariSingkat(tanggalSlot), tanggalSlot.toString(), "-", pesanKosong, "-", "-"});
             } else {
-                for (JadwalShift j : data) tambahBarisJadwal(j, groupKey);
+                for (JadwalShift j : data) tambahBarisJadwal(j, groupKey, tanggalSlot);
             }
         }
     }
 
-    private void tambahBarisJadwal(JadwalShift j, String groupKey) {
+    private void tambahBarisJadwal(JadwalShift j, String groupKey, LocalDate tanggalSlot) {
         barisJadwalMap.add(j);
         grupKeyJadwalMap.add(groupKey);
+        tanggalSlotJadwalMap.add(tanggalSlot);
         modelJadwal.addRow(new Object[]{
                 namaHariSingkat(j.getTanggal()),
                 j.getTanggal().toString(),
@@ -3671,10 +3638,15 @@ public class DashboardFrame extends JFrame {
     // DIALOG & AKSI: JADWAL SHIFT (1 HARI 3 SESI — TAMPILAN MODERN & INTERAKTIF)
     // =========================================================================
     private void bukaDialogTambahJadwal() {
+        bukaDialogTambahJadwal(tanggalAcuanJadwal != null ? tanggalAcuanJadwal : LocalDate.now());
+    }
+
+    private void bukaDialogTambahJadwal(LocalDate tanggalDefault) {
         if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, null, "Anda tidak memiliki izin menambah jadwal shift.")) {
             return;
         }
         try {
+            LocalDate tglAwal = tanggalDefault != null ? tanggalDefault : LocalDate.now();
             List<Pengguna> daftarNoc = penggunaDAO.ambilAktifByPeran(List.of(Peran.LEAD_NOC, Peran.NOC));
             List<Pengguna> daftarEngineer = penggunaDAO.ambilAktifByPeran(List.of(Peran.LEAD_ENGINEER, Peran.ENGINEER));
 
@@ -3713,11 +3685,11 @@ public class DashboardFrame extends JFrame {
             lblTgl.setFont(UITheme.FONT_BOLD);
             lblTgl.setForeground(UITheme.TEXT_PRIMARY);
 
-            JTextField fTanggal = new JTextField(LocalDate.now().toString(), 11);
+            JTextField fTanggal = new JTextField(tglAwal.toString(), 11);
             fTanggal.setPreferredSize(new Dimension(125, 34));
             UITheme.styleInputField(fTanggal);
 
-            JLabel lblHariBadge = new JLabel(namaHariSingkat(LocalDate.now()));
+            JLabel lblHariBadge = new JLabel(namaHariSingkat(tglAwal));
             lblHariBadge.setOpaque(true);
             lblHariBadge.setFont(UITheme.FONT_BADGE);
             lblHariBadge.setBackground(UITheme.isDarkMode ? new Color(33, 150, 243, 55) : new Color(219, 234, 254));
@@ -4170,7 +4142,6 @@ public class DashboardFrame extends JFrame {
             root.setBackground(UITheme.BG_APP);
             root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-            // --- Header Card ---
             JPanel headerCard = UITheme.createCardPanel();
             headerCard.setLayout(new BorderLayout(12, 6));
 
@@ -4203,7 +4174,6 @@ public class DashboardFrame extends JFrame {
             headerCard.add(lblFlowBadge, BorderLayout.EAST);
             root.add(headerCard, BorderLayout.NORTH);
 
-            // --- Body Card ---
             JPanel bodyCard = UITheme.createCardPanel();
             bodyCard.setLayout(new GridBagLayout());
             GridBagConstraints gbc = new GridBagConstraints();
@@ -4260,7 +4230,6 @@ public class DashboardFrame extends JFrame {
             sesiGrid.add(asalWrap);
             sesiGrid.add(tujuanWrap);
 
-            // Checklist Kesiapan Serah Terima
             JPanel checklistCard = new JPanel(new GridLayout(1, 3, 8, 0));
             checklistCard.setOpaque(true);
             checklistCard.setBackground(UITheme.isDarkMode ? UITheme.NAVY_CARD_DARK : new Color(248, 250, 252));
@@ -4280,7 +4249,6 @@ public class DashboardFrame extends JFrame {
                 checklistCard.add(c);
             }
 
-            // Quick Templates
             JPanel templateRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
             templateRow.setOpaque(false);
 
@@ -4379,7 +4347,6 @@ public class DashboardFrame extends JFrame {
 
             root.add(bodyCard, BorderLayout.CENTER);
 
-            // --- Footer Card ---
             JPanel footer = UITheme.createCardPanel();
             footer.setLayout(new BorderLayout(8, 0));
             JLabel lblStatus = new JLabel("Belum di-apply");
@@ -4851,51 +4818,30 @@ public class DashboardFrame extends JFrame {
 
         int tiketAktif = 0;
         int tiketPending = 0;
-        modelDashTiket.setRowCount(0);
-
         for (Tiket tiket : cacheTiket) {
             if (tiket.getStatus() != StatusTiket.SELESAI) {
                 tiketAktif++;
                 if (tiket.getStatus() == StatusTiket.PENDING) tiketPending++;
-                if (modelDashTiket.getRowCount() < 6) {
-                    modelDashTiket.addRow(new Object[]{
-                            tiket.getKode(), tiket.getJudul(), ambilUsernamePembuatTiket(tiket), tiket.getStatus().name()
-                    });
-                }
             }
         }
 
         int shiftHariIni = 0;
-        modelDashShift.setRowCount(0);
         for (JadwalShift jadwal : daftarJadwal) {
             if (hariIni.equals(jadwal.getTanggal())) shiftHariIni++;
-            if (modelDashShift.getRowCount() < 6) {
-                String hariTgl = namaHariSingkat(jadwal.getTanggal()) + ", " + jadwal.getTanggal();
-                modelDashShift.addRow(new Object[]{
-                        hariTgl, jadwal.getNamaShift(), jadwal.getNamaPengguna(), ambilLabelPeranJadwal(jadwal)
-                });
-            }
         }
 
-        int handoverPending = 0;
-        modelDashHandover.setRowCount(0);
-        for (Handover handover : cacheHandover) {
-            if (handover.getStatus() != StatusHandover.DITERIMA) handoverPending++;
-            if (modelDashHandover.getRowCount() < 6) {
-                String asal = handover.getNamaShiftAsal() != null ? handover.getNamaShiftAsal().replace("Shift ", "") : "-";
-                String tujuan = handover.getNamaShiftTujuan() != null ? handover.getNamaShiftTujuan().replace("Shift ", "") : "-";
-                modelDashHandover.addRow(new Object[]{
-                        handover.getTanggal(), asal + " -> " + tujuan,
-                        handover.getStatus().name(), handover.getRingkasanKerja()
-                });
-            }
-        }
-
-        modelDashKb.setRowCount(0);
-        for (Troubleshooting troubleshooting : cacheKB) {
-            if (modelDashKb.getRowCount() < 6) {
-                modelDashKb.addRow(new Object[]{
-                        troubleshooting.getJudul(), troubleshooting.getGejala(), troubleshooting.getNamaPenulis()
+        if (modelDashLaporanTiket != null) {
+            modelDashLaporanTiket.setRowCount(0);
+            for (LaporanTiket lap : cacheLaporanTiket) {
+                modelDashLaporanTiket.addRow(new Object[]{
+                        lap.getKode() != null ? lap.getKode() : "-",
+                        lap.getJudul() != null ? lap.getJudul() : "-",
+                        lap.getNamaClient() != null ? lap.getNamaClient() : "-",
+                        lap.getNamaKategori() != null ? lap.getNamaKategori() : "-",
+                        lap.getPrioritas() != null ? lap.getPrioritas().toUpperCase() : "-",
+                        lap.getStatus() != null ? lap.getStatus().toUpperCase() : "-",
+                        lap.getNamaPembuat() != null ? lap.getNamaPembuat() : "-",
+                        lap.getNamaEngineer() != null ? lap.getNamaEngineer() : "Belum di-assign"
                 });
             }
         }
@@ -4904,7 +4850,5 @@ public class DashboardFrame extends JFrame {
         dashKpiAktif.setText(String.valueOf(tiketAktif));
         dashKpiPending.setText(String.valueOf(tiketPending));
         dashKpiShiftHariIni.setText(String.valueOf(shiftHariIni));
-        dashKpiHoPending.setText(String.valueOf(handoverPending));
-        dashKpiTotalKb.setText(String.valueOf(cacheKB.size()));
     }
 }
