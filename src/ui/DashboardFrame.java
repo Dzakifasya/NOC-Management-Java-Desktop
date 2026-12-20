@@ -45,6 +45,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
@@ -2008,7 +2009,6 @@ public class DashboardFrame extends JFrame {
             startDate = hariIni;
             endDate = hariIni;
         } else if ("Minggu Ini".equals(periode)) {
-            // Hari ini sampai 7 hari ke depan (total 8 hari termasuk hari ini)
             startDate = hariIni;
             endDate = hariIni.plusDays(7);
         } else if ("Bulan Ini".equals(periode)) {
@@ -3466,28 +3466,59 @@ public class DashboardFrame extends JFrame {
 
     private void unduhPdfTiket(Tiket tiket, Component parent) {
         if (tiket == null) return;
-        try {
-            DetailTiket detail = tiketDAO.ambilDetailById(tiket.getId());
-            JFileChooser chooser = new JFileChooser();
-            chooser.setDialogTitle("Simpan Detail Tiket sebagai PDF");
-            chooser.setFileFilter(new FileNameExtensionFilter("Dokumen PDF (*.pdf)", "pdf"));
-            chooser.setSelectedFile(new File("Tiket_" + detail.getKode() + ".pdf"));
-            if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) return;
-            File tujuan = chooser.getSelectedFile();
-            if (!tujuan.getName().toLowerCase().endsWith(".pdf"))
-                tujuan = new File(tujuan.getParentFile(), tujuan.getName() + ".pdf");
-            if (tujuan.exists()) {
-                int konfirmasi = JOptionPane.showConfirmDialog(parent, "File sudah ada. Ganti file tersebut?",
-                        "Konfirmasi Simpan", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-                if (konfirmasi != JOptionPane.YES_OPTION) return;
-            }
-            PDFTiketExporter.simpan(detail, tujuan.toPath());
-            JOptionPane.showMessageDialog(parent, "PDF berhasil dibuat:\n" + tujuan.getAbsolutePath(),
-                    "Download Berhasil", JOptionPane.INFORMATION_MESSAGE);
-        } catch (Exception ex) {
-            JOptionPane.showMessageDialog(parent, "Gagal membuat PDF tiket: " + ex.getMessage(),
-                    "Download Gagal", JOptionPane.ERROR_MESSAGE);
+
+        String kodeAwal = tiket.getKode() != null && !tiket.getKode().isBlank()
+                ? tiket.getKode()
+                : String.valueOf(tiket.getId());
+
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Simpan Detail Tiket sebagai PDF");
+        chooser.setFileFilter(new FileNameExtensionFilter("Dokumen PDF (*.pdf)", "pdf"));
+        chooser.setSelectedFile(new File("Tiket_" + kodeAwal + ".pdf"));
+        if (chooser.showSaveDialog(parent) != JFileChooser.APPROVE_OPTION) return;
+
+        File rawFile = chooser.getSelectedFile();
+        final File tujuan = rawFile.getName().toLowerCase().endsWith(".pdf")
+                ? rawFile
+                : new File(rawFile.getParentFile(), rawFile.getName() + ".pdf");
+        if (tujuan.exists()) {
+            int konfirmasi = JOptionPane.showConfirmDialog(parent, "File sudah ada. Ganti file tersebut?",
+                    "Konfirmasi Simpan", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (konfirmasi != JOptionPane.YES_OPTION) return;
         }
+
+        Window win = parent instanceof Window w ? w : SwingUtilities.getWindowAncestor(parent);
+        Cursor prevCursor = win != null ? win.getCursor() : null;
+        if (win != null) {
+            win.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        }
+
+        final int tiketId = tiket.getId();
+        new SwingWorker<Path, Void>() {
+            @Override
+            protected Path doInBackground() throws Exception {
+                DetailTiket detail = tiketDAO.ambilDetailById(tiketId);
+                Path outPath = tujuan.toPath();
+                PDFTiketExporter.simpan(detail, outPath);
+                return outPath;
+            }
+
+            @Override
+            protected void done() {
+                if (win != null) {
+                    win.setCursor(prevCursor != null ? prevCursor : Cursor.getDefaultCursor());
+                }
+                try {
+                    Path saved = get();
+                    JOptionPane.showMessageDialog(parent, "PDF berhasil dibuat:\n" + saved.toAbsolutePath(),
+                            "Download Berhasil", JOptionPane.INFORMATION_MESSAGE);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(parent, "Gagal membuat PDF tiket: " + cause.getMessage(),
+                            "Download Gagal", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private Tiket muatUlangSatuTiket(Tiket fallback) {
