@@ -17,8 +17,6 @@ import dao.HandoverDAOInterface;
 import dao.HandoverDAOImpl;
 import dao.TroubleshootingDAOInterface;
 import dao.TroubleshootingDAOImpl;
-import dao.TukarShiftDAOInterface;
-import dao.TukarShiftDAOImpl;
 import model.*;
 import util.PDFTiketExporter;
 
@@ -74,7 +72,6 @@ public class DashboardFrame extends JFrame {
     private final ShiftDAOInterface shiftDAO = new ShiftDAOImpl();
     private final HandoverDAOInterface handoverDAO = new HandoverDAOImpl();
     private final TroubleshootingDAOInterface troubleshootingDAO = new TroubleshootingDAOImpl();
-    private final TukarShiftDAOInterface tukarShiftDAO = new TukarShiftDAOImpl();
     private final ClientDAOInterface clientDAO = new ClientDAOImpl();
     private final KategoriTiketDAOInterface kategoriDAO = new KategoriTiketDAOImpl();
     private final JadwalShiftDAOInterface jadwalDAO = new JadwalShiftDAOImpl();
@@ -181,6 +178,10 @@ public class DashboardFrame extends JFrame {
         return userLogin.getPeran() == Peran.ADMIN;
     }
 
+    private boolean isAdminAtauLeadNoc() {
+        return userLogin.getPeran() == Peran.ADMIN || userLogin.getPeran() == Peran.LEAD_NOC;
+    }
+
     private boolean isPegawaiOperasional() {
         return switch (userLogin.getPeran()) {
             case NOC, LEAD_NOC, ENGINEER, LEAD_ENGINEER -> true;
@@ -194,7 +195,9 @@ public class DashboardFrame extends JFrame {
 
     private boolean boleh(AksiPriv aksi, Object target) {
         return switch (aksi) {
-            case KELOLA_MASTER_DATA, HAPUS_TIKET, HAPUS_JADWAL, HAPUS_HANDOVER -> isAdmin();
+            case KELOLA_MASTER_DATA, HAPUS_TIKET, HAPUS_HANDOVER -> isAdmin();
+
+            case KELOLA_JADWAL, HAPUS_JADWAL -> isAdminAtauLeadNoc();
 
             case BUAT_TIKET, UBAH_STATUS_TIKET, BUAT_HANDOVER, TERIMA_HANDOVER, KELOLA_KB ->
                     isAdmin() || isPegawaiOperasional();
@@ -209,8 +212,6 @@ public class DashboardFrame extends JFrame {
                 }
                 yield aktif;
             }
-
-            case KELOLA_JADWAL -> isAdmin() || userLogin.bolehMengaturJadwal();
 
             case EDIT_HANDOVER -> {
                 if (!(target instanceof Handover h)) yield false;
@@ -1251,16 +1252,16 @@ public class DashboardFrame extends JFrame {
 
         JPanel actionRight = new JPanel();
 
-        JButton btnTambahJadwal = UITheme.primaryButton("+ Input Jadwal Harian");
-        JButton btnEditJadwal = UITheme.secondaryButton("Edit Jadwal");
-        btnTambahJadwal.setEnabled(boleh(AksiPriv.KELOLA_JADWAL));
-        btnEditJadwal.setEnabled(boleh(AksiPriv.KELOLA_JADWAL));
+        if (boleh(AksiPriv.KELOLA_JADWAL)) {
+            JButton btnTambahJadwal = UITheme.primaryButton("+ Input Jadwal Harian");
+            JButton btnEditJadwal = UITheme.secondaryButton("Edit Jadwal");
 
-        btnTambahJadwal.addActionListener(e -> bukaDialogTambahJadwal(tanggalAcuanJadwal));
-        btnEditJadwal.addActionListener(e -> bukaDialogEditJadwal(getJadwalTerpilih()));
+            btnTambahJadwal.addActionListener(e -> bukaDialogTambahJadwal(tanggalAcuanJadwal));
+            btnEditJadwal.addActionListener(e -> bukaDialogEditJadwal(getJadwalTerpilih()));
 
-        actionRight.add(btnTambahJadwal);
-        actionRight.add(btnEditJadwal);
+            actionRight.add(btnTambahJadwal);
+            actionRight.add(btnEditJadwal);
+        }
 
         if (boleh(AksiPriv.HAPUS_JADWAL)) {
             JButton btnHapusJadwal = UITheme.dangerButton("Hapus Jadwal");
@@ -2093,7 +2094,7 @@ public class DashboardFrame extends JFrame {
                     prefix + " — NOC",
                     "TIM NOC / LEAD NOC (" + listNoc.size() + " PETUGAS)",
                     listNoc,
-                    "Slot kosong — klik 2x header untuk pasang jadwal NOC",
+                    "Slot kosong",
                     d
             );
             tambahSeksiJadwal(
@@ -2101,7 +2102,7 @@ public class DashboardFrame extends JFrame {
                     prefix + " — ENGINEER",
                     "TIM ENGINEER / LEAD ENGINEER (" + listEng.size() + " PETUGAS)",
                     listEng,
-                    "Slot kosong — klik 2x header untuk pasang jadwal Engineer",
+                    "Slot kosong",
                     d
             );
         }
@@ -3673,7 +3674,8 @@ public class DashboardFrame extends JFrame {
     }
 
     private void bukaDialogTambahJadwal(LocalDate tanggalDefault) {
-        if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, null, "Anda tidak memiliki izin menambah jadwal shift.")) {
+        if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, null,
+                "Hanya ADMIN dan Lead NOC yang berhak mengatur jadwal shift. Untuk tukar shift, silakan hubungi Admin/Lead NOC melalui WhatsApp.")) {
             return;
         }
         try {
@@ -3999,7 +4001,8 @@ public class DashboardFrame extends JFrame {
 
     private void bukaDialogEditJadwal(JadwalShift editJadwal) {
         if (editJadwal == null) return;
-        if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, editJadwal, "Anda tidak memiliki izin mengedit jadwal shift.")) {
+        if (!cekIzinAtauTolak(AksiPriv.KELOLA_JADWAL, editJadwal,
+                "Hanya ADMIN dan Lead NOC yang berhak mengedit jadwal shift. Untuk tukar shift, silakan hubungi Admin/Lead NOC melalui WhatsApp.")) {
             return;
         }
 
@@ -4139,14 +4142,15 @@ public class DashboardFrame extends JFrame {
     }
 
     private void aksiHapusJadwal() {
-        if (!cekIzinAtauTolak(AksiPriv.HAPUS_JADWAL, null, "Hanya ADMIN yang berhak mengelola jadwal shift.")) {
+        if (!cekIzinAtauTolak(AksiPriv.HAPUS_JADWAL, null,
+                "Hanya ADMIN dan Lead NOC yang berhak menghapus jadwal shift. Untuk tukar shift, silakan hubungi Admin/Lead NOC melalui WhatsApp.")) {
             return;
         }
         JadwalShift j = getJadwalTerpilih();
         if (j == null) return;
 
         JOptionPane.showMessageDialog(this,
-                "Jadwal shift dipertahankan agar relasi dan data tukar shift tidak terputus.",
+                "Jadwal shift dipertahankan agar riwayat operasional tetap konsisten.",
                 "Data Dipertahankan", JOptionPane.INFORMATION_MESSAGE);
     }
 
