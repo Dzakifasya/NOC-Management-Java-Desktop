@@ -2610,15 +2610,35 @@ public class DashboardFrame extends JFrame {
     }
 
     private void aksiHapusTiket() {
-        if (!cekIzinAtauTolak(AksiPriv.HAPUS_TIKET, null, "Hanya ADMIN yang berhak mengelola tiket.")) {
+        if (!cekIzinAtauTolak(AksiPriv.HAPUS_TIKET, null, "Hanya ADMIN yang berhak menghapus tiket.")) {
             return;
         }
         Tiket t = getTiketTerpilih();
         if (t == null) return;
 
-        JOptionPane.showMessageDialog(this,
-                "Tiket " + t.getKode() + " tidak dihapus agar riwayat aktivitas tetap tersimpan.",
-                "Data Dipertahankan", JOptionPane.INFORMATION_MESSAGE);
+        int konfirmasi = JOptionPane.showConfirmDialog(this,
+                "Yakin ingin menghapus tiket " + t.getKode() + " (" + t.getJudul() + ")?\n"
+                        + "Riwayat tiket dan relasi handover terkait juga akan ikut terhapus.",
+                "Konfirmasi Hapus Tiket", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (konfirmasi != JOptionPane.YES_OPTION) return;
+
+        try {
+            boolean deleted = panggilMethodDao(tiketDAO,
+                    new String[]{"hapusTiket", "deleteTiket", "hapusById", "hapus"},
+                    new Class<?>[]{int.class},
+                    new Object[]{t.getId()});
+            if (!deleted) {
+                throw new IllegalStateException("Method hapus tiket belum tersedia pada DAO.");
+            }
+            muatSemuaData();
+            JOptionPane.showMessageDialog(this,
+                    "Tiket " + t.getKode() + " berhasil dihapus.",
+                    "Berhasil", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                    "Gagal menghapus tiket:\n" + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void posisikanDialogDiKananLayar(JDialog dlg) {
@@ -4149,9 +4169,27 @@ public class DashboardFrame extends JFrame {
         JadwalShift j = getJadwalTerpilih();
         if (j == null) return;
 
-        JOptionPane.showMessageDialog(this,
-                "Jadwal shift dipertahankan agar riwayat operasional tetap konsisten.",
-                "Data Dipertahankan", JOptionPane.INFORMATION_MESSAGE);
+        int konfirmasi = JOptionPane.showConfirmDialog(this,
+                "Yakin ingin menghapus jadwal shift berikut?\n"
+                        + "Tanggal : " + j.getTanggal() + "\n"
+                        + "Sesi    : " + j.getNamaShift() + "\n"
+                        + "Petugas : " + j.getNamaPengguna(),
+                "Konfirmasi Hapus Jadwal Shift", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (konfirmasi != JOptionPane.YES_OPTION) return;
+
+        try {
+            boolean deleted = panggilMethodDao(jadwalDAO,
+                    new String[]{"hapusJadwal", "deleteJadwal", "hapusById", "hapus"},
+                    new Class<?>[]{int.class},
+                    new Object[]{j.getId()});
+            if (!deleted) {
+                throw new IllegalStateException("Method hapus jadwal belum tersedia pada DAO.");
+            }
+            muatSemuaData();
+            JOptionPane.showMessageDialog(this, "Jadwal shift berhasil dihapus.", "Berhasil", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this, "Gagal menghapus jadwal shift:\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     // =========================================================================
@@ -4595,16 +4633,36 @@ public class DashboardFrame extends JFrame {
     }
 
     private void aksiHapusHandover() {
-        if (!cekIzinAtauTolak(AksiPriv.HAPUS_HANDOVER, null, "Hanya ADMIN yang berhak mengelola handover.")) {
+        if (!cekIzinAtauTolak(AksiPriv.HAPUS_HANDOVER, null, "Hanya ADMIN yang berhak menghapus handover.")) {
             return;
         }
         Handover h = getHandoverTerpilih();
         if (h == null) return;
 
-        JOptionPane.showMessageDialog(this,
-                "Catatan handover tanggal " + h.getTanggal()
-                        + " dipertahankan sebagai riwayat operasional.",
-                "Data Dipertahankan", JOptionPane.INFORMATION_MESSAGE);
+        int konfirmasi = JOptionPane.showConfirmDialog(this,
+                "Yakin ingin menghapus catatan handover #" + h.getId()
+                        + " tanggal " + h.getTanggal()
+                        + " (" + h.getNamaShiftAsal() + " -> " + h.getNamaShiftTujuan() + ")?",
+                "Konfirmasi Hapus Handover", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (konfirmasi != JOptionPane.YES_OPTION) return;
+
+        try {
+            boolean deleted = panggilMethodDao(handoverDAO,
+                    new String[]{"hapusHandover", "deleteHandover", "hapusById", "hapus"},
+                    new Class<?>[]{int.class},
+                    new Object[]{h.getId()});
+            if (!deleted) {
+                throw new IllegalStateException("Method hapus handover belum tersedia pada DAO.");
+            }
+            muatSemuaData();
+            JOptionPane.showMessageDialog(this,
+                    "Catatan handover #" + h.getId() + " berhasil dihapus.",
+                    "Berhasil", JOptionPane.INFORMATION_MESSAGE);
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                    "Gagal menghapus handover:\n" + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     private void aksiTerimaHandover() {

@@ -186,7 +186,14 @@ public class JadwalShiftDAOImpl implements JadwalShiftDAOInterface {
 
     @Override
     public void hapusJadwal(int idJadwal) throws SQLException {
-        throw new SQLException("Penghapusan jadwal shift dinonaktifkan agar relasi tukar_shift "
-                + "dan riwayat penjadwalan tidak terputus.");
+        String sql = "DELETE FROM jadwal_shift WHERE id = ?";
+        try (Connection conn = KoneksiDB.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idJadwal);
+            int affected = ps.executeUpdate();
+            if (affected == 0) {
+                throw new SQLException("Jadwal shift dengan ID " + idJadwal + " tidak ditemukan.");
+            }
+        }
     }
 }

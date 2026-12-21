@@ -597,11 +597,37 @@ public class TiketDAOImpl implements TiketDAOInterface {
 
     @Override
     public void hapusTiket(int idTiket) throws SQLException {
+        String sqlRiwayat = "DELETE FROM tiket_riwayat WHERE id_tiket = ?";
+        String sqlHandoverTiket = "DELETE FROM handover_tiket WHERE id_tiket = ?";
+        String sqlTiket = "DELETE FROM tiket WHERE id = ?";
 
-        throw new SQLException(
-                "Penghapusan tiket dinonaktifkan agar tiket_riwayat " +
-                        "tetap tersimpan. Pertahankan tiket sebagai arsip aktivitas."
-        );
+        try (Connection conn = KoneksiDB.getConnection()) {
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement ps = conn.prepareStatement(sqlHandoverTiket)) {
+                    ps.setInt(1, idTiket);
+                    ps.executeUpdate();
+                }
+                try (PreparedStatement ps = conn.prepareStatement(sqlRiwayat)) {
+                    ps.setInt(1, idTiket);
+                    ps.executeUpdate();
+                }
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement(sqlTiket)) {
+                    ps.setInt(1, idTiket);
+                    affected = ps.executeUpdate();
+                }
+                if (affected == 0) {
+                    throw new SQLException("Tiket dengan ID " + idTiket + " tidak ditemukan.");
+                }
+                conn.commit();
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        }
     }
 
     public static void main(String[] args) {
